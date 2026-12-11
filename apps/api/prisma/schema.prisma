@@ -37,6 +37,19 @@ enum LocationStatus {
   inactive
 }
 
+enum ComplianceStatus {
+  pending
+  verified
+  rejected
+  expired
+}
+
+enum FssaiLicenceType {
+  basic_registration
+  state_licence
+  central_licence
+}
+
 enum ProductStatus {
   draft
   published
@@ -85,6 +98,7 @@ enum PaymentTransactionType {
 
 enum DeliveryMode {
   manufacturer_managed
+  retailer_pickup
   third_party
 }
 
@@ -145,120 +159,193 @@ model HealthCheck {
   checkedAt DateTime @default(now())
 }
 
+model HealthCheckSeed {
+  id        String   @id @default(uuid())
+  status    String
+  checkedAt DateTime @default(now())
+}
+
 model Address {
-  id              String            @id @default(uuid())
-  line1           String
-  line2           String?
-  city            String
-  state           String
-  postalCode      String
-  country         String            @default("IN")
-  createdAt       DateTime          @default(now())
-  business        Business[]        @relation("BusinessAddress")
-  productionUnits ProductionUnit[]  @relation("ProductionUnitAddress")
+  id               String           @id @default(uuid())
+  line1            String
+  line2            String?
+  city             String
+  state            String
+  postalCode       String
+  country          String           @default("IN")
+  createdAt        DateTime         @default(now())
+  business         Business[]       @relation("BusinessAddress")
+  productionUnits  ProductionUnit[] @relation("ProductionUnitAddress")
   retailerBranches RetailerBranch[] @relation("RetailerBranchAddress")
+
+  @@index([city, state])
 }
 
 model User {
-  id                  String            @id @default(uuid())
-  email               String            @unique
-  passwordHash        String
-  fullName            String
-  phone               String?
-  role                UserRole
-  businessId          String?
-  mustChangePassword  Boolean           @default(false)
-  status              UserStatus        @default(active)
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
-  business            Business?         @relation("BusinessUsers", fields: [businessId], references: [id])
-  refreshTokens       RefreshToken[]
-  assignments         StaffAssignment[]
-  createdBusinesses   Business[]        @relation("BusinessCreatedBy")
-  reviewedBusinesses  Business[]        @relation("BusinessReviewedBy")
+  id                    String               @id @default(uuid())
+  email                 String               @unique
+  passwordHash          String
+  fullName              String
+  phone                 String?
+  role                  UserRole
+  businessId            String?
+  mustChangePassword    Boolean              @default(false)
+  status                UserStatus           @default(active)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  business              Business?            @relation("BusinessUsers", fields: [businessId], references: [id])
+  refreshTokens         RefreshToken[]
+  assignments           StaffAssignment[]
+  createdBusinesses     Business[]           @relation("BusinessCreatedBy")
+  reviewedBusinesses    Business[]           @relation("BusinessReviewedBy")
+  submittedCompliances  ComplianceRecord[]   @relation("ComplianceSubmittedBy")
+  reviewedCompliances   ComplianceRecord[]   @relation("ComplianceReviewedBy")
+  cart                  Cart?
+  idempotencyKeys       IdempotencyKey[]
+  placedOrders          Order[]              @relation("OrderPlacedBy")
+  orderStatusEvents     OrderStatusEvent[]
+  stockMovements        StockMovement[]
+  paymentTransactions   PaymentTransaction[]
+  approvedCredits       CreditApproval[]     @relation("CreditApprovedBy")
+  deliveryEvents        DeliveryEvent[]
+  reportedComplaints    Complaint[]          @relation("ComplaintReportedBy")
+  resolvedComplaints    Complaint[]          @relation("ComplaintResolvedBy")
+  notifications         Notification[]
+  auditLogs             AuditLog[]
 }
 
 model RefreshToken {
-  id          String    @id @default(uuid())
-  userId      String
-  tokenHash   String    @unique
-  expiresAt   DateTime
-  revokedAt   DateTime?
+  id           String         @id @default(uuid())
+  userId       String
+  tokenHash    String         @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
   replacedById String?
-  createdAt   DateTime  @default(now())
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  replacedBy  RefreshToken? @relation("RefreshTokenRotation", fields: [replacedById], references: [id])
-  replacedIn  RefreshToken[] @relation("RefreshTokenRotation")
+  createdAt    DateTime       @default(now())
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedBy   RefreshToken?  @relation("RefreshTokenRotation", fields: [replacedById], references: [id])
+  replacedIn   RefreshToken[] @relation("RefreshTokenRotation")
+
+  @@index([userId])
 }
 
 model Business {
-  id                      String                    @id @default(uuid())
-  type                    BusinessType
-  legalName               String
-  displayName             String
-  email                   String
-  phone                   String
-  status                  BusinessStatus            @default(pending_review)
-  registeredAddressId     String
-  submittedDetails        String
-  gstin                   String?
-  fssaiNumber             String?
-  reviewNote              String?
-  reviewedByUserId        String?
-  reviewedAt              DateTime?
-  expiryAlertLeadDays    Int?
-  createdByUserId         String
-  createdAt               DateTime                  @default(now())
-  updatedAt               DateTime                  @updatedAt
-  registeredAddress       Address                   @relation("BusinessAddress", fields: [registeredAddressId], references: [id])
-  reviewedBy              User?                     @relation("BusinessReviewedBy", fields: [reviewedByUserId], references: [id])
-  createdBy               User                      @relation("BusinessCreatedBy", fields: [createdByUserId], references: [id])
-  users                   User[]                    @relation("BusinessUsers")
+  id                           String                       @id @default(uuid())
+  type                         BusinessType
+  legalName                    String
+  displayName                  String
+  email                        String
+  phone                        String
+  status                       BusinessStatus               @default(pending_review)
+  registeredAddressId          String
+  submittedDetails             String
+  gstin                        String?
+  fssaiNumber                  String?
+  reviewNote                   String?
+  reviewedByUserId             String?
+  reviewedAt                   DateTime?
+  expiryAlertLeadDays          Int?
+  createdByUserId              String
+  createdAt                    DateTime                     @default(now())
+  updatedAt                    DateTime                     @updatedAt
+  registeredAddress            Address                      @relation("BusinessAddress", fields: [registeredAddressId], references: [id])
+  reviewedBy                   User?                        @relation("BusinessReviewedBy", fields: [reviewedByUserId], references: [id])
+  createdBy                    User                         @relation("BusinessCreatedBy", fields: [createdByUserId], references: [id])
+  users                        User[]                       @relation("BusinessUsers")
   manufacturerDeliverySettings ManufacturerDeliverySetting?
-  productionUnits         ProductionUnit[]
-  retailerBranches        RetailerBranch[]
-  productCategories       ProductCategory[]        @relation("BusinessProductCategories")
+  productionUnits              ProductionUnit[]
+  retailerBranches             RetailerBranch[]
+  productCategories            ProductCategory[]            @relation("BusinessProductCategories")
+  complianceRecords            ComplianceRecord[]
+  products                     Product[]
+  variants                     ProductVariant[]
+  cartsAsManufacturer          Cart[]                       @relation("CartManufacturer")
+  ordersAsManufacturer         Order[]                      @relation("OrderManufacturer")
+  ordersAsRetailer             Order[]                      @relation("OrderRetailer")
+  creditApprovalsAsManufacturer CreditApproval[]            @relation("CreditManufacturer")
+  creditApprovalsAsRetailer    CreditApproval[]             @relation("CreditRetailer")
+  auditLogs                    AuditLog[]
+
+  @@index([type, status])
+  @@index([status, createdAt])
+}
+
+model ComplianceRecord {
+  id                 String           @id @default(uuid())
+  businessId         String
+  fssaiNumber        String
+  licenceType        FssaiLicenceType
+  validFrom          DateTime         @db.Date
+  expiryDate         DateTime         @db.Date
+  gstin              String?
+  documentFileName   String?
+  documentMimeType   String?
+  documentStorageKey String?
+  documentByteSize   Int?
+  documentReference  String?
+  status             ComplianceStatus @default(pending)
+  reviewNotes        String?
+  reviewedByUserId   String?
+  reviewedAt         DateTime?
+  submittedByUserId  String
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  business           Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  submittedBy        User             @relation("ComplianceSubmittedBy", fields: [submittedByUserId], references: [id])
+  reviewedBy         User?            @relation("ComplianceReviewedBy", fields: [reviewedByUserId], references: [id])
+
+  @@index([businessId, status])
+  @@index([status, expiryDate])
 }
 
 model ManufacturerDeliverySetting {
-  businessId         String   @id
-  chargePaise        Int
-  conditionsNote     String?
+  businessId        String   @id
+  chargePaise       Int
+  conditionsNote    String?
   minimumOrderPaise Int?
-  updatedAt          DateTime @updatedAt
-  business           Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  updatedAt         DateTime @updatedAt
+  business          Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 }
 
 model ProductionUnit {
-  id            String           @id @default(uuid())
-  businessId    String
-  name          String
-  addressId     String
-  contactName   String
-  contactPhone  String
-  status        LocationStatus   @default(active)
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  business      Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  address       Address          @relation("ProductionUnitAddress", fields: [addressId], references: [id])
-  assignments   StaffAssignment[]
+  id                String                    @id @default(uuid())
+  businessId        String
+  name              String
+  addressId         String
+  contactName       String
+  contactPhone      String
+  status            LocationStatus            @default(active)
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+  business          Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  address           Address                   @relation("ProductionUnitAddress", fields: [addressId], references: [id])
+  assignments       StaffAssignment[]
+  unitAvailabilities VariantUnitAvailability[]
+  inventoryBatches  InventoryBatch[]
+  orders            Order[]
+
   @@unique([businessId, name])
+  @@index([businessId])
 }
 
 model RetailerBranch {
-  id            String           @id @default(uuid())
-  businessId    String
-  name          String
-  addressId     String
-  contactName   String
-  contactPhone  String
-  status        LocationStatus   @default(active)
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  business      Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  address       Address          @relation("RetailerBranchAddress", fields: [addressId], references: [id])
-  assignments   StaffAssignment[]
+  id           String            @id @default(uuid())
+  businessId   String
+  name         String
+  addressId    String
+  contactName  String
+  contactPhone String
+  status       LocationStatus    @default(active)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  business     Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  address      Address           @relation("RetailerBranchAddress", fields: [addressId], references: [id])
+  assignments  StaffAssignment[]
+  carts        Cart[]
+  orders       Order[]
+
   @@unique([businessId, name])
+  @@index([businessId])
 }
 
 model StaffAssignment {
@@ -273,21 +360,418 @@ model StaffAssignment {
 
   @@unique([userId, productionUnitId])
   @@unique([userId, retailerBranchId])
+  @@index([userId])
 }
 
 model ProductCategory {
-  id            String    @id @default(uuid())
-  name          String    @unique
-  slug          String    @unique
-  tracksBatches Boolean   @default(false)
-  tracksExpiry  Boolean   @default(false)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id            String     @id @default(uuid())
+  name          String     @unique
+  slug          String     @unique
+  tracksBatches Boolean    @default(false)
+  tracksExpiry  Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
   businesses    Business[] @relation("BusinessProductCategories")
+  products      Product[]
 }
 
-model HealthCheckSeed {
-  id        String   @id @default(uuid())
-  status    String
-  checkedAt DateTime @default(now())
+model Product {
+  id             String           @id @default(uuid())
+  businessId     String
+  categoryId     String
+  brandName      String
+  name           String
+  description    String
+  imageUrl       String?
+  ingredients    String?
+  allergenInfo   String?
+  storageNotes   String?
+  shelfLifeNotes String?
+  status         ProductStatus    @default(draft)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  business       Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category       ProductCategory  @relation(fields: [categoryId], references: [id])
+  variants       ProductVariant[]
+
+  @@index([businessId, status])
+  @@index([categoryId])
+}
+
+model ProductVariant {
+  id                 String                    @id @default(uuid())
+  productId          String
+  businessId         String
+  sku                String
+  displayName        String
+  packageDescription String
+  packageSizeText    String?
+  saleUnit           String
+  moq                Int
+  quantityIncrement  Int?
+  imageUrl           String?
+  status             VariantStatus             @default(active)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  product            Product                   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  business           Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  priceTiers         PriceTier[]
+  unitAvailabilities VariantUnitAvailability[]
+  inventoryBatches   InventoryBatch[]
+  cartItems          CartItem[]
+  orderItems         OrderItem[]
+
+  @@unique([businessId, sku])
+  @@index([productId])
+}
+
+model PriceTier {
+  id             String         @id @default(uuid())
+  variantId      String
+  minQuantity    Int
+  unitPricePaise Int
+  variant        ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([variantId, minQuantity])
+  @@index([variantId, minQuantity(sort: Desc)])
+}
+
+model VariantUnitAvailability {
+  variantId        String
+  productionUnitId String
+  isAvailable      Boolean        @default(true)
+  updatedAt        DateTime       @updatedAt
+  variant          ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  productionUnit   ProductionUnit @relation(fields: [productionUnitId], references: [id], onDelete: Cascade)
+
+  @@id([variantId, productionUnitId])
+}
+
+model InventoryBatch {
+  id                String             @id @default(uuid())
+  variantId         String
+  productionUnitId  String
+  lotCode           String?
+  manufacturingDate DateTime?          @db.Date
+  expiryDate        DateTime?          @db.Date
+  quantityOnHand    Int
+  quantityReserved  Int                @default(0)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  variant           ProductVariant     @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  productionUnit    ProductionUnit     @relation(fields: [productionUnitId], references: [id], onDelete: Cascade)
+  stockMovements    StockMovement[]
+  stockReservations StockReservation[]
+
+  @@index([productionUnitId, variantId])
+  @@index([expiryDate])
+}
+
+model StockMovement {
+  id            String            @id @default(uuid())
+  batchId       String
+  movementType  StockMovementType
+  onHandDelta   Int
+  reservedDelta Int
+  reason        String
+  actorUserId   String
+  orderId       String?
+  createdAt     DateTime          @default(now())
+  batch         InventoryBatch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  actor         User              @relation(fields: [actorUserId], references: [id])
+  order         Order?            @relation(fields: [orderId], references: [id])
+
+  @@index([batchId, createdAt])
+}
+
+model StockReservation {
+  id          String            @id @default(uuid())
+  orderId     String
+  orderItemId String
+  batchId     String
+  quantity    Int
+  status      ReservationStatus @default(active)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  order       Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem         @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  batch       InventoryBatch    @relation(fields: [batchId], references: [id])
+
+  @@index([orderId, status])
+  @@index([batchId, status])
+}
+
+model Cart {
+  id                     String          @id @default(uuid())
+  userId                 String          @unique
+  manufacturerBusinessId String
+  retailerBranchId       String?
+  updatedAt              DateTime        @updatedAt
+  user                   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  manufacturerBusiness   Business        @relation("CartManufacturer", fields: [manufacturerBusinessId], references: [id])
+  retailerBranch         RetailerBranch? @relation(fields: [retailerBranchId], references: [id])
+  items                  CartItem[]
+}
+
+model CartItem {
+  id        String         @id @default(uuid())
+  cartId    String
+  variantId String
+  quantity  Int
+  cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, variantId])
+}
+
+model IdempotencyKey {
+  id             String   @id @default(uuid())
+  userId         String
+  idempotencyKey String
+  requestHash    String
+  orderId        String?
+  createdAt      DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order          Order?   @relation(fields: [orderId], references: [id])
+
+  @@unique([userId, idempotencyKey])
+}
+
+model Order {
+  id                         String             @id @default(uuid())
+  orderNumber                String             @unique
+  retailerBusinessId         String
+  retailerBranchId           String
+  manufacturerBusinessId     String
+  placedByUserId             String
+  status                     OrderStatus        @default(submitted)
+  statusBeforeCancellation   OrderStatus?
+  productionUnitId           String?
+  subtotalPaise              Int
+  deliveryChargePaise        Int
+  deliveryConditionsSnapshot String?
+  minimumOrderPaiseSnapshot  Int?
+  taxPaise                   Int?
+  totalPaise                 Int
+  currency                   String             @default("INR")
+  idempotencyKey             String?
+  rejectionReason            String?
+  exceptionReason            String?
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
+  retailerBusiness           Business           @relation("OrderRetailer", fields: [retailerBusinessId], references: [id])
+  retailerBranch             RetailerBranch     @relation(fields: [retailerBranchId], references: [id])
+  manufacturerBusiness       Business           @relation("OrderManufacturer", fields: [manufacturerBusinessId], references: [id])
+  placedBy                   User               @relation("OrderPlacedBy", fields: [placedByUserId], references: [id])
+  productionUnit             ProductionUnit?    @relation(fields: [productionUnitId], references: [id])
+  items                      OrderItem[]
+  statusEvents               OrderStatusEvent[]
+  stockMovements             StockMovement[]
+  stockReservations          StockReservation[]
+  idempotencyKeys            IdempotencyKey[]
+  payment                    Payment?
+  invoice                    Invoice?
+  delivery                   Delivery?
+  complaints                 Complaint[]
+
+  @@index([manufacturerBusinessId, status, createdAt(sort: Desc)])
+  @@index([retailerBusinessId, createdAt(sort: Desc)])
+  @@index([retailerBranchId, createdAt(sort: Desc)])
+  @@index([productionUnitId, status])
+}
+
+model OrderItem {
+  id                 String             @id @default(uuid())
+  orderId            String
+  variantId          String
+  productName        String
+  variantName        String
+  sku                String
+  packageDescription String
+  saleUnit           String
+  quantity           Int
+  unitPricePaise     Int
+  tierMinQuantity    Int
+  lineTotalPaise     Int
+  order              Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variant            ProductVariant     @relation(fields: [variantId], references: [id])
+  stockReservations  StockReservation[]
+
+  @@unique([orderId, variantId])
+}
+
+model OrderStatusEvent {
+  id          String       @id @default(uuid())
+  orderId     String
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  reason      String?
+  actorUserId String
+  createdAt   DateTime     @default(now())
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor       User         @relation(fields: [actorUserId], references: [id])
+
+  @@index([orderId, createdAt])
+}
+
+model Payment {
+  id           String               @id @default(uuid())
+  orderId      String               @unique
+  method       PaymentMethod
+  status       PaymentStatus
+  amountPaise  Int
+  dueDate      DateTime?            @db.Date
+  simulated    Boolean              @default(true)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  order        Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  transactions PaymentTransaction[]
+}
+
+model PaymentTransaction {
+  id          String                 @id @default(uuid())
+  paymentId   String
+  type        PaymentTransactionType
+  amountPaise Int
+  note        String?
+  actorUserId String
+  createdAt   DateTime               @default(now())
+  payment     Payment                @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  actor       User                   @relation(fields: [actorUserId], references: [id])
+
+  @@index([paymentId])
+}
+
+model CreditApproval {
+  id                     String       @id @default(uuid())
+  manufacturerBusinessId String
+  retailerBusinessId     String
+  status                 CreditStatus @default(approved)
+  termsText              String
+  creditLimitPaise       Int?
+  paymentTermDays        Int?
+  approvedByUserId       String
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  manufacturerBusiness   Business     @relation("CreditManufacturer", fields: [manufacturerBusinessId], references: [id], onDelete: Cascade)
+  retailerBusiness       Business     @relation("CreditRetailer", fields: [retailerBusinessId], references: [id], onDelete: Cascade)
+  approvedBy             User         @relation("CreditApprovedBy", fields: [approvedByUserId], references: [id])
+
+  @@unique([manufacturerBusinessId, retailerBusinessId])
+}
+
+model Invoice {
+  id                  String        @id @default(uuid())
+  orderId             String        @unique
+  invoiceNumber       String        @unique
+  status              InvoiceStatus @default(issued)
+  sellerSnapshot      Json
+  buyerSnapshot       Json
+  lineSnapshot        Json
+  subtotalPaise       Int
+  deliveryChargePaise Int
+  totalPaise          Int
+  taxPaise            Int?
+  simulated           Boolean       @default(true)
+  issuedAt            DateTime      @default(now())
+  cancelledAt         DateTime?
+  order               Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model Delivery {
+  id                  String          @id @default(uuid())
+  orderId             String          @unique
+  mode                DeliveryMode
+  providerKey         String          @default("manual")
+  status              DeliveryStatus  @default(not_started)
+  personnelName       String?
+  personnelPhone      String?
+  partnerName         String?
+  bookingReference    String?
+  trackingReference   String?
+  pickupNotes         String?
+  proofOfDeliveryNote String?
+  metadata            Json?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  order               Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events              DeliveryEvent[]
+}
+
+model DeliveryEvent {
+  id          String          @id @default(uuid())
+  deliveryId  String
+  fromStatus  DeliveryStatus?
+  toStatus    DeliveryStatus
+  note        String?
+  actorUserId String
+  createdAt   DateTime        @default(now())
+  delivery    Delivery        @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  actor       User            @relation(fields: [actorUserId], references: [id])
+
+  @@index([deliveryId, createdAt])
+}
+
+model Complaint {
+  id               String              @id @default(uuid())
+  orderId          String
+  reportedByUserId String
+  type             ComplaintType
+  description      String
+  status           ComplaintStatus     @default(open)
+  resolutionNote   String?
+  resolvedByUserId String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  order            Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reportedBy       User                @relation("ComplaintReportedBy", fields: [reportedByUserId], references: [id])
+  resolvedBy       User?               @relation("ComplaintResolvedBy", fields: [resolvedByUserId], references: [id])
+  evidence         ComplaintEvidence[]
+
+  @@index([orderId])
+}
+
+model ComplaintEvidence {
+  id          String    @id @default(uuid())
+  complaintId String
+  fileName    String
+  contentType String
+  storageKey  String
+  byteSize    Int
+  createdAt   DateTime  @default(now())
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  @@index([complaintId])
+}
+
+model Notification {
+  id          String              @id @default(uuid())
+  userId      String
+  type        String
+  title       String
+  body        String
+  entityType  String?
+  entityId    String?
+  readAt      DateTime?
+  emailStatus EmailDeliveryStatus @default(skipped)
+  createdAt   DateTime            @default(now())
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model AuditLog {
+  id          String    @id @default(uuid())
+  actorUserId String?
+  businessId  String?
+  entityType  String
+  entityId    String
+  action      String
+  metadata    Json
+  createdAt   DateTime  @default(now())
+  actor       User?     @relation(fields: [actorUserId], references: [id])
+  business    Business? @relation(fields: [businessId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([businessId, createdAt(sort: Desc)])
 }
