@@ -46,6 +46,11 @@ export class AdminController {
     return this.adminService.enableUser(req, id);
   }
 
+  @Get('activity')
+  async getActivity(@Req() req: Request) {
+    return this.adminService.getActivity(req);
+  }
+
   @Get('categories')
   async getCategories(@Req() req: Request) {
     return this.adminService.listCategories(req);

@@ -122,7 +122,12 @@ export class AuthService {
       throw new UnauthorizedException('missing_token');
     }
 
-    const payload = jwt.verify(token, this.getAccessSecret()) as JwtPayload & { sub?: string };
+    let payload: JwtPayload & { sub?: string };
+    try {
+      payload = jwt.verify(token, this.getAccessSecret()) as JwtPayload & { sub?: string };
+    } catch {
+      throw new UnauthorizedException('invalid_token');
+    }
     if (!payload.sub) {
       throw new UnauthorizedException('invalid_token');
     }

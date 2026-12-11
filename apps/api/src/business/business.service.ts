@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { BusinessType, LocationStatus, UserRole } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
+import { AccessService } from '../common/access.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -14,10 +15,11 @@ export class BusinessService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authService: AuthService,
+    private readonly accessService: AccessService,
   ) {}
 
   async requireAuthUser(req: any) {
-    return this.authService.getUserFromRequest(req);
+    return this.accessService.requireUser(req);
   }
 
   private async getBusinessForUser(userId: string) {
@@ -30,6 +32,10 @@ export class BusinessService {
       where: { id: user.businessId },
       include: {
         registeredAddress: true,
+        manufacturerDeliverySettings: true,
+        complianceRecords: {
+          orderBy: { createdAt: 'desc' },
+        },
       },
     });
 
@@ -195,10 +201,9 @@ export class BusinessService {
     if (input?.gstin !== undefined) updateData.gstin = input.gstin ? String(input.gstin) : null;
     if (input?.fssaiNumber !== undefined) updateData.fssaiNumber = input.fssaiNumber ? String(input.fssaiNumber) : null;
 
-    const updatedBusiness = await this.prisma.business.update({
+    await this.prisma.business.update({
       where: { id: business.id },
       data: updateData,
-      include: { registeredAddress: true },
     });
 
     if (input?.address) {
@@ -216,7 +221,22 @@ export class BusinessService {
       });
     }
 
-    return updatedBusiness;
+    return this.prisma.business.findUnique({
+      where: { id: business.id },
+      include: {
+        registeredAddress: true,
+        manufacturerDeliverySettings: true,
+        complianceRecords: { orderBy: { createdAt: 'desc' } },
+      },
+    });
+  }
+
+  async getDeliverySettings(userId: string) {
+    const { business } = await this.getBusinessForUser(userId);
+    if (business.type !== 'manufacturer') {
+      throw new ForbiddenException('wrong_business_type');
+    }
+    return business.manufacturerDeliverySettings ?? null;
   }
 
   async upsertDeliverySettings(userId: string, input: any) {

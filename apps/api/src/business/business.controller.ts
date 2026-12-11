@@ -24,6 +24,12 @@ export class BusinessController {
     return this.businessService.updateCurrentBusiness(user.id, body);
   }
 
+  @Get('businesses/current/delivery-settings')
+  async getDeliverySettings(@Req() req: Request) {
+    const user = await this.businessService.requireAuthUser(req);
+    return this.businessService.getDeliverySettings(user.id);
+  }
+
   @Put('businesses/current/delivery-settings')
   async upsertDeliverySettings(@Req() req: Request, @Body() body: any) {
     const user = await this.businessService.requireAuthUser(req);
