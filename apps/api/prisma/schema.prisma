@@ -1,0 +1,293 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  platform_admin
+  manufacturer_owner
+  manufacturer_staff
+  retailer_owner
+  retailer_staff
+}
+
+enum UserStatus {
+  active
+  disabled
+}
+
+enum BusinessType {
+  manufacturer
+  retailer
+}
+
+enum BusinessStatus {
+  pending_review
+  approved
+  rejected
+  suspended
+}
+
+enum LocationStatus {
+  active
+  inactive
+}
+
+enum ProductStatus {
+  draft
+  published
+  archived
+}
+
+enum VariantStatus {
+  active
+  inactive
+}
+
+enum OrderStatus {
+  submitted
+  rejected
+  accepted
+  reserved
+  processing
+  dispatched
+  completed
+  cancellation_requested
+  cancelled
+  exception
+}
+
+enum PaymentMethod {
+  prepaid
+  pay_on_delivery
+  business_credit
+}
+
+enum PaymentStatus {
+  awaiting_payment
+  payment_recorded
+  due_on_delivery
+  settled
+  on_credit
+  credit_settled
+  void
+}
+
+enum PaymentTransactionType {
+  record
+  settle
+  void
+}
+
+enum DeliveryMode {
+  manufacturer_managed
+  third_party
+}
+
+enum DeliveryStatus {
+  not_started
+  assigned
+  in_transit
+  delivered
+  exception
+}
+
+enum CreditStatus {
+  approved
+  revoked
+}
+
+enum ComplaintType {
+  damaged
+  missing
+  expired
+}
+
+enum ComplaintStatus {
+  open
+  in_review
+  resolved
+}
+
+enum StockMovementType {
+  receipt
+  adjustment
+  reservation
+  release
+  dispatch_deduction
+}
+
+enum ReservationStatus {
+  active
+  released
+  consumed
+}
+
+enum InvoiceStatus {
+  issued
+  cancelled
+}
+
+enum EmailDeliveryStatus {
+  pending
+  sent
+  skipped
+  failed
+}
+
+model HealthCheck {
+  id        String   @id @default(cuid())
+  status    String
+  checkedAt DateTime @default(now())
+}
+
+model Address {
+  id              String            @id @default(uuid())
+  line1           String
+  line2           String?
+  city            String
+  state           String
+  postalCode      String
+  country         String            @default("IN")
+  createdAt       DateTime          @default(now())
+  business        Business[]        @relation("BusinessAddress")
+  productionUnits ProductionUnit[]  @relation("ProductionUnitAddress")
+  retailerBranches RetailerBranch[] @relation("RetailerBranchAddress")
+}
+
+model User {
+  id                  String            @id @default(uuid())
+  email               String            @unique
+  passwordHash        String
+  fullName            String
+  phone               String?
+  role                UserRole
+  businessId          String?
+  mustChangePassword  Boolean           @default(false)
+  status              UserStatus        @default(active)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  business            Business?         @relation("BusinessUsers", fields: [businessId], references: [id])
+  refreshTokens       RefreshToken[]
+  assignments         StaffAssignment[]
+  createdBusinesses   Business[]        @relation("BusinessCreatedBy")
+  reviewedBusinesses  Business[]        @relation("BusinessReviewedBy")
+}
+
+model RefreshToken {
+  id          String    @id @default(uuid())
+  userId      String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  replacedById String?
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedBy  RefreshToken? @relation("RefreshTokenRotation", fields: [replacedById], references: [id])
+  replacedIn  RefreshToken[] @relation("RefreshTokenRotation")
+}
+
+model Business {
+  id                      String                    @id @default(uuid())
+  type                    BusinessType
+  legalName               String
+  displayName             String
+  email                   String
+  phone                   String
+  status                  BusinessStatus            @default(pending_review)
+  registeredAddressId     String
+  submittedDetails        String
+  gstin                   String?
+  fssaiNumber             String?
+  reviewNote              String?
+  reviewedByUserId        String?
+  reviewedAt              DateTime?
+  expiryAlertLeadDays    Int?
+  createdByUserId         String
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+  registeredAddress       Address                   @relation("BusinessAddress", fields: [registeredAddressId], references: [id])
+  reviewedBy              User?                     @relation("BusinessReviewedBy", fields: [reviewedByUserId], references: [id])
+  createdBy               User                      @relation("BusinessCreatedBy", fields: [createdByUserId], references: [id])
+  users                   User[]                    @relation("BusinessUsers")
+  manufacturerDeliverySettings ManufacturerDeliverySetting?
+  productionUnits         ProductionUnit[]
+  retailerBranches        RetailerBranch[]
+  productCategories       ProductCategory[]        @relation("BusinessProductCategories")
+}
+
+model ManufacturerDeliverySetting {
+  businessId         String   @id
+  chargePaise        Int
+  conditionsNote     String?
+  minimumOrderPaise Int?
+  updatedAt          DateTime @updatedAt
+  business           Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+model ProductionUnit {
+  id            String           @id @default(uuid())
+  businessId    String
+  name          String
+  addressId     String
+  contactName   String
+  contactPhone  String
+  status        LocationStatus   @default(active)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  business      Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  address       Address          @relation("ProductionUnitAddress", fields: [addressId], references: [id])
+  assignments   StaffAssignment[]
+  @@unique([businessId, name])
+}
+
+model RetailerBranch {
+  id            String           @id @default(uuid())
+  businessId    String
+  name          String
+  addressId     String
+  contactName   String
+  contactPhone  String
+  status        LocationStatus   @default(active)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  business      Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  address       Address          @relation("RetailerBranchAddress", fields: [addressId], references: [id])
+  assignments   StaffAssignment[]
+  @@unique([businessId, name])
+}
+
+model StaffAssignment {
+  id               String          @id @default(uuid())
+  userId           String
+  productionUnitId String?
+  retailerBranchId String?
+  createdAt        DateTime        @default(now())
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productionUnit   ProductionUnit? @relation(fields: [productionUnitId], references: [id], onDelete: Cascade)
+  retailerBranch   RetailerBranch? @relation(fields: [retailerBranchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productionUnitId])
+  @@unique([userId, retailerBranchId])
+}
+
+model ProductCategory {
+  id            String    @id @default(uuid())
+  name          String    @unique
+  slug          String    @unique
+  tracksBatches Boolean   @default(false)
+  tracksExpiry  Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  businesses    Business[] @relation("BusinessProductCategories")
+}
+
+model HealthCheckSeed {
+  id        String   @id @default(uuid())
+  status    String
+  checkedAt DateTime @default(now())
+}

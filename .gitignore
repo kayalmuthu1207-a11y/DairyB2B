@@ -1,0 +1,16 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.vite/
+dist/
+coverage/
+apps/api/dist/
+apps/web/dist/
+apps/api/generated/
+*.tsbuildinfo
+apps/web/vite.config.js
+apps/web/vite.config.d.ts
+apps/api/prisma/migrations_backup_init_health/
