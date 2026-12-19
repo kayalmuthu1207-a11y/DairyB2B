@@ -109,13 +109,20 @@ export class PaymentsService {
     if (payment.status !== 'awaiting_payment') {
       throwApiError(409, 'invalid_payment_state', `Cannot record payment from status ${payment.status}.`);
     }
-    if (order.status === 'rejected' || order.status === 'cancelled') {
-      throwApiError(409, 'invalid_order_state', 'Cannot record payment for a rejected or cancelled order.');
+    if (['rejected', 'cancelled', 'exception'].includes(order.status)) {
+      throwApiError(409, 'invalid_order_state', 'Cannot record payment for a rejected, cancelled, or exception order.');
     }
 
     const note = input?.note ? String(input.note).trim() : 'Simulated prepaid payment recorded by retailer.';
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string; status: string }>>`
+        SELECT "id", "status" FROM "Payment" WHERE "id" = ${payment.id} FOR UPDATE
+      `;
+      if (!locked.length || locked[0].status !== 'awaiting_payment') {
+        throwApiError(409, 'invalid_payment_state', 'Payment status changed concurrently and is no longer awaiting_payment.');
+      }
+
       await tx.payment.update({
         where: { id: payment.id },
         data: { status: 'payment_recorded' },
@@ -168,7 +175,11 @@ export class PaymentsService {
     if (!payment) {
       throwApiError(404, 'payment_not_found', 'Payment record not found.');
     }
+    if (['rejected', 'cancelled', 'exception'].includes(order.status)) {
+      throwApiError(409, 'invalid_order_state', 'Cannot settle payment for a rejected, cancelled, or exception order.');
+    }
 
+    let expectedStatus: 'due_on_delivery' | 'on_credit';
     let nextStatus: 'settled' | 'credit_settled';
     if (payment.method === 'pay_on_delivery') {
       if (payment.status !== 'due_on_delivery') {
@@ -177,11 +188,13 @@ export class PaymentsService {
       if (order.delivery?.status !== 'delivered') {
         throwApiError(409, 'delivery_not_delivered', 'POD payment can only be settled after delivery status is delivered.');
       }
+      expectedStatus = 'due_on_delivery';
       nextStatus = 'settled';
     } else if (payment.method === 'business_credit') {
       if (payment.status !== 'on_credit') {
         throwApiError(409, 'invalid_payment_state', `Cannot settle credit payment from status ${payment.status}.`);
       }
+      expectedStatus = 'on_credit';
       nextStatus = 'credit_settled';
     } else {
       throwApiError(409, 'invalid_payment_method', 'Prepaid payments cannot be settled via this endpoint.');
@@ -190,6 +203,13 @@ export class PaymentsService {
     const note = input?.note ? String(input.note).trim() : `Simulated ${nextStatus.replace('_', ' ')} recorded.`;
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string; status: string }>>`
+        SELECT "id", "status" FROM "Payment" WHERE "id" = ${payment.id} FOR UPDATE
+      `;
+      if (!locked.length || locked[0].status !== expectedStatus) {
+        throwApiError(409, 'invalid_payment_state', 'Payment status changed concurrently and cannot be settled twice.');
+      }
+
       await tx.payment.update({
         where: { id: payment.id },
         data: { status: nextStatus },
@@ -276,6 +296,9 @@ export class PaymentsService {
       throwApiError(403, 'owner_only', 'Only a manufacturer owner can approve retailer credit.');
     }
     const manufacturer = await this.accessService.requireBusiness(user);
+    if (manufacturer.status !== 'approved') {
+      throwApiError(403, 'business_not_approved', 'Your manufacturer business must be approved before approving retailer credit.');
+    }
 
     const retailerBusinessId = String(input?.retailerBusinessId ?? '').trim();
     const termsText = String(input?.termsText ?? '').trim();
@@ -289,6 +312,9 @@ export class PaymentsService {
     });
     if (!retailer) {
       throwApiError(404, 'retailer_not_found', 'Retailer business not found.');
+    }
+    if (retailer.status !== 'approved') {
+      throwApiError(409, 'retailer_not_approved', 'Credit can only be approved for approved retailer businesses.');
     }
 
     const creditLimitPaise =

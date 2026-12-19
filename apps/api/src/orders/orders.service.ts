@@ -125,6 +125,10 @@ export class OrdersService {
       where: { id: { in: variantIds } },
       include: {
         product: { include: { business: true } },
+        unitAvailabilities: {
+          where: { isAvailable: true, productionUnit: { status: 'active' } },
+          select: { productionUnitId: true },
+        },
       },
     });
 
@@ -150,6 +154,30 @@ export class OrdersService {
     for (const v of variants) {
       if (v.status !== 'active' || v.product.status !== 'published') {
         throwApiError(409, 'variant_unavailable', `${v.product.name} (${v.displayName}) is not currently published.`);
+      }
+      if (v.unitAvailabilities.length === 0) {
+        throwApiError(
+          409,
+          'variant_unavailable',
+          `${v.product.name} (${v.displayName}) is not available at any active production unit.`,
+        );
+      }
+      const requestedQty = deduped.get(v.id) ?? 0;
+      if (requestedQty < v.moq) {
+        throwApiError(
+          400,
+          'validation_failed',
+          `Quantity (${requestedQty}) for ${v.product.name} (${v.displayName}) is below the MOQ (${v.moq}).`,
+          [{ field: 'quantity', value: requestedQty, moq: v.moq }],
+        );
+      }
+      if (v.quantityIncrement && (requestedQty - v.moq) % v.quantityIncrement !== 0) {
+        throwApiError(
+          400,
+          'validation_failed',
+          `Quantity (${requestedQty}) for ${v.product.name} (${v.displayName}) must follow increment step ${v.quantityIncrement} starting from MOQ ${v.moq}.`,
+          [{ field: 'quantity', value: requestedQty, moq: v.moq, quantityIncrement: v.quantityIncrement }],
+        );
       }
     }
 
@@ -257,6 +285,14 @@ export class OrdersService {
           'validation_failed',
           `Quantity (${item.quantity}) for ${variant.product.name} is below the MOQ (${variant.moq}).`,
           [{ field: 'quantity', value: item.quantity, moq: variant.moq }],
+        );
+      }
+      if (variant.quantityIncrement && (item.quantity - variant.moq) % variant.quantityIncrement !== 0) {
+        throwApiError(
+          400,
+          'validation_failed',
+          `Quantity (${item.quantity}) for ${variant.product.name} must follow increment step ${variant.quantityIncrement} starting from MOQ ${variant.moq}.`,
+          [{ field: 'quantity', value: item.quantity, moq: variant.moq, quantityIncrement: variant.quantityIncrement }],
         );
       }
 
@@ -419,15 +455,6 @@ export class OrdersService {
       await this.accessService.assertRetailerBranchAccess(user, overrideBranchId);
     }
 
-    const existingKey = await this.prisma.idempotencyKey.findUnique({
-      where: {
-        userId_idempotencyKey: {
-          userId: user.id,
-          idempotencyKey,
-        },
-      },
-    });
-
     const cartSnapshot = await this.prisma.cart.findUnique({
       where: { userId: user.id },
       include: { items: { orderBy: { variantId: 'asc' } } },
@@ -444,44 +471,58 @@ export class OrdersService {
       )
       .digest('hex');
 
-    if (existingKey && existingKey.orderId) {
-      if (existingKey.requestHash !== requestHash) {
-        // Check if cart is already cleared from the first call and payload matches { paymentMethod, branchId }
-        const basicHash = createHash('sha256')
-          .update(JSON.stringify({ paymentMethod, branchId: overrideBranchId ?? null }))
-          .digest('hex');
-        const originalOrder = await this.prisma.order.findUnique({
+    const order = await this.prisma.$transaction(async (tx) => {
+      // Advisory lock serializes concurrent checkouts, sequential DL-XXXX generation, and credit checks
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(918273645)`;
+
+      const existingKey = await tx.idempotencyKey.findUnique({
+        where: {
+          userId_idempotencyKey: {
+            userId: user.id,
+            idempotencyKey,
+          },
+        },
+      });
+
+      if (existingKey && existingKey.orderId) {
+        if (existingKey.requestHash !== requestHash) {
+          const basicHash = createHash('sha256')
+            .update(JSON.stringify({ paymentMethod, branchId: overrideBranchId ?? null }))
+            .digest('hex');
+          const originalOrder = await tx.order.findUnique({
+            where: { id: existingKey.orderId },
+            include: {
+              items: true,
+              payment: true,
+              statusEvents: { orderBy: { createdAt: 'asc' } },
+              retailerBusiness: { select: { id: true, displayName: true } },
+              retailerBranch: { include: { address: true } },
+              manufacturerBusiness: { select: { id: true, displayName: true } },
+            },
+          });
+          const orderMatchesReplay =
+            originalOrder &&
+            originalOrder.payment?.method === paymentMethod &&
+            (!overrideBranchId || originalOrder.retailerBranchId === overrideBranchId);
+
+          if (!orderMatchesReplay && existingKey.requestHash !== basicHash) {
+            throwApiError(409, 'idempotency_conflict', 'Idempotency-Key was already used with different order parameters.');
+          }
+          return originalOrder;
+        }
+
+        return tx.order.findUnique({
           where: { id: existingKey.orderId },
           include: {
             items: true,
             payment: true,
             statusEvents: { orderBy: { createdAt: 'asc' } },
+            retailerBusiness: { select: { id: true, displayName: true } },
+            retailerBranch: { include: { address: true } },
+            manufacturerBusiness: { select: { id: true, displayName: true } },
           },
         });
-        const orderMatchesReplay =
-          originalOrder &&
-          originalOrder.payment?.method === paymentMethod &&
-          (!overrideBranchId || originalOrder.retailerBranchId === overrideBranchId);
-
-        if (!orderMatchesReplay && existingKey.requestHash !== basicHash) {
-          throwApiError(409, 'idempotency_conflict', 'Idempotency-Key was already used with different order parameters.');
-        }
-        return originalOrder;
       }
-
-      return this.prisma.order.findUnique({
-        where: { id: existingKey.orderId },
-        include: {
-          items: true,
-          payment: true,
-          statusEvents: { orderBy: { createdAt: 'asc' } },
-        },
-      });
-    }
-
-    const order = await this.prisma.$transaction(async (tx) => {
-      // Advisory lock for sequential DL-XXXX generation
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(918273645)`;
 
       const quote = await this.buildQuoteData(tx, user.id, business.id, paymentMethod, overrideBranchId);
       if (!quote.retailerBranchId) {
@@ -643,6 +684,7 @@ export class OrdersService {
       complaints: {
         include: {
           reportedBy: { select: { id: true, fullName: true } },
+          evidence: true,
         },
         orderBy: { createdAt: 'desc' as const },
       },
@@ -767,6 +809,79 @@ export class OrdersService {
     }
   }
 
+  private async lockOrderForTransition(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    allowedStatuses: OrderStatus[],
+  ): Promise<{ id: string; status: OrderStatus; statusBeforeCancellation: OrderStatus | null }> {
+    const rows = await tx.$queryRaw<
+      Array<{ id: string; status: OrderStatus; statusBeforeCancellation: OrderStatus | null }>
+    >`
+      SELECT "id", "status", "statusBeforeCancellation"
+      FROM "Order"
+      WHERE "id" = ${orderId}
+      FOR UPDATE
+    `;
+    if (rows.length === 0) {
+      throwApiError(404, 'order_not_found', 'Order not found.');
+    }
+    if (!allowedStatuses.includes(rows[0].status)) {
+      throwApiError(
+        409,
+        'invalid_order_state',
+        `Order state changed concurrently and cannot transition from ${rows[0].status}.`,
+      );
+    }
+    return rows[0];
+  }
+
+  private async releaseActiveReservations(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    actorUserId: string,
+    reason: string,
+  ) {
+    const activeReservations = await tx.stockReservation.findMany({
+      where: { orderId, status: 'active' },
+    });
+    if (activeReservations.length === 0) {
+      return;
+    }
+
+    const batchIds = Array.from(new Set(activeReservations.map((r) => r.batchId))).sort();
+    await tx.$queryRaw`
+      SELECT "id" FROM "InventoryBatch" WHERE "id" = ANY(${batchIds}::text[]) ORDER BY "id" ASC FOR UPDATE
+    `;
+
+    const releaseByBatch = new Map<string, number>();
+    for (const res of activeReservations) {
+      releaseByBatch.set(res.batchId, (releaseByBatch.get(res.batchId) ?? 0) + res.quantity);
+    }
+
+    await tx.stockReservation.updateMany({
+      where: { orderId, status: 'active' },
+      data: { status: 'released' },
+    });
+
+    for (const [batchId, qty] of releaseByBatch.entries()) {
+      await tx.inventoryBatch.update({
+        where: { id: batchId },
+        data: { quantityReserved: { decrement: qty } },
+      });
+      await tx.stockMovement.create({
+        data: {
+          batchId,
+          movementType: 'release',
+          onHandDelta: 0,
+          reservedDelta: -qty,
+          reason,
+          actorUserId,
+          orderId,
+        },
+      });
+    }
+  }
+
   async acceptOrder(req: any, orderId: string) {
     const { user, order } = await this.getScopedOrder(req, orderId);
     if (user.role !== 'manufacturer_owner') {
@@ -779,6 +894,7 @@ export class OrdersService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.lockOrderForTransition(tx, order.id, ['submitted']);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(918273646)`;
       const invoiceCount = await tx.invoice.count();
       const invoiceNumber = `INV-${order.orderNumber}-${String(invoiceCount + 1).padStart(4, '0')}`;
@@ -893,6 +1009,7 @@ export class OrdersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await this.lockOrderForTransition(tx, order.id, ['submitted']);
       await tx.order.update({
         where: { id: order.id },
         data: { status: 'rejected', rejectionReason: reason },
@@ -995,7 +1112,10 @@ export class OrdersService {
         FOR UPDATE
       `;
 
-      // Walk batches per item in FEFO order: earliest expiry first, null expiry last, then createdAt asc
+      // Walk unexpired batches per item in FEFO order: earliest expiry first, null expiry last, then createdAt asc
+      const now = new Date();
+      const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
       const reservationsToCreate: Array<{
         orderItemId: string;
         batchId: string;
@@ -1005,7 +1125,11 @@ export class OrdersService {
 
       for (const item of order.items) {
         const candidates = lockedBatches
-          .filter((b) => b.variantId === item.variantId)
+          .filter(
+            (b) =>
+              b.variantId === item.variantId &&
+              (b.expiryDate === null || b.expiryDate >= todayUtc),
+          )
           .sort((a, b) => {
             if (a.expiryDate && b.expiryDate) {
               const diff = a.expiryDate.getTime() - b.expiryDate.getTime();
@@ -1117,6 +1241,7 @@ export class OrdersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await this.lockOrderForTransition(tx, order.id, ['reserved']);
       await tx.order.update({ where: { id: order.id }, data: { status: 'processing' } });
       await tx.orderStatusEvent.create({
         data: {
@@ -1170,6 +1295,12 @@ export class OrdersService {
     );
 
     return this.prisma.$transaction(async (tx) => {
+      await this.lockOrderForTransition(tx, order.id, ['processing']);
+      const existingDelivery = await tx.delivery.findUnique({ where: { orderId: order.id }, select: { id: true } });
+      if (existingDelivery) {
+        throwApiError(409, 'invalid_order_state', 'Delivery has already been created for this order.');
+      }
+
       const activeReservations = await tx.stockReservation.findMany({
         where: { orderId: order.id, status: 'active' },
       });
@@ -1278,6 +1409,7 @@ export class OrdersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await this.lockOrderForTransition(tx, order.id, ['dispatched']);
       await tx.order.update({ where: { id: order.id }, data: { status: 'completed' } });
       await tx.orderStatusEvent.create({
         data: {
@@ -1308,6 +1440,22 @@ export class OrdersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      const locked = await this.lockOrderForTransition(tx, order.id, ['reserved', 'processing', 'dispatched']);
+
+      await this.releaseActiveReservations(
+        tx,
+        order.id,
+        user.id,
+        `Released on exception for order ${order.orderNumber}: ${reason}`,
+      );
+
+      await tx.invoice.updateMany({
+        where: { orderId: order.id, status: 'issued' },
+        data: { status: 'cancelled', cancelledAt: new Date() },
+      });
+
+      await this.voidUnsettledPayment(tx, order.id, user.id, `Voided on order exception: ${reason}`);
+
       await tx.order.update({
         where: { id: order.id },
         data: { status: 'exception', exceptionReason: reason },
@@ -1315,7 +1463,7 @@ export class OrdersService {
       await tx.orderStatusEvent.create({
         data: {
           orderId: order.id,
-          fromStatus: order.status,
+          fromStatus: locked.status,
           toStatus: 'exception',
           reason,
           actorUserId: user.id,
@@ -1337,6 +1485,7 @@ export class OrdersService {
     const reason = input?.reason ? String(input.reason).trim() : 'Cancelled by retailer before manufacturer acceptance.';
 
     return this.prisma.$transaction(async (tx) => {
+      await this.lockOrderForTransition(tx, order.id, ['submitted']);
       await tx.order.update({ where: { id: order.id }, data: { status: 'cancelled' } });
       await tx.orderStatusEvent.create({
         data: {
@@ -1367,17 +1516,23 @@ export class OrdersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      const locked = await this.lockOrderForTransition(tx, order.id, [
+        'accepted',
+        'reserved',
+        'processing',
+        'dispatched',
+      ]);
       await tx.order.update({
         where: { id: order.id },
         data: {
           status: 'cancellation_requested',
-          statusBeforeCancellation: order.status,
+          statusBeforeCancellation: locked.status,
         },
       });
       await tx.orderStatusEvent.create({
         data: {
           orderId: order.id,
-          fromStatus: order.status,
+          fromStatus: locked.status,
           toStatus: 'cancellation_requested',
           reason,
           actorUserId: user.id,
@@ -1412,8 +1567,9 @@ export class OrdersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      const locked = await this.lockOrderForTransition(tx, order.id, ['cancellation_requested']);
       if (!approved) {
-        const restoredStatus = order.statusBeforeCancellation ?? 'accepted';
+        const restoredStatus = locked.statusBeforeCancellation ?? order.statusBeforeCancellation ?? 'accepted';
         await tx.order.update({
           where: { id: order.id },
           data: {
@@ -1432,40 +1588,12 @@ export class OrdersService {
         });
       } else {
         // Release active reservations if order had not been dispatched yet
-        const activeReservations = await tx.stockReservation.findMany({
-          where: { orderId: order.id, status: 'active' },
-        });
-        if (activeReservations.length > 0) {
-          const batchIds = Array.from(new Set(activeReservations.map((r) => r.batchId))).sort();
-          await tx.$queryRaw`
-            SELECT "id" FROM "InventoryBatch" WHERE "id" = ANY(${batchIds}::text[]) ORDER BY "id" ASC FOR UPDATE
-          `;
-          const releaseByBatch = new Map<string, number>();
-          for (const res of activeReservations) {
-            releaseByBatch.set(res.batchId, (releaseByBatch.get(res.batchId) ?? 0) + res.quantity);
-          }
-          await tx.stockReservation.updateMany({
-            where: { orderId: order.id, status: 'active' },
-            data: { status: 'released' },
-          });
-          for (const [batchId, qty] of releaseByBatch.entries()) {
-            await tx.inventoryBatch.update({
-              where: { id: batchId },
-              data: { quantityReserved: { decrement: qty } },
-            });
-            await tx.stockMovement.create({
-              data: {
-                batchId,
-                movementType: 'release',
-                onHandDelta: 0,
-                reservedDelta: -qty,
-                reason: `Released on approved cancellation of ${order.orderNumber}`,
-                actorUserId: user.id,
-                orderId: order.id,
-              },
-            });
-          }
-        }
+        await this.releaseActiveReservations(
+          tx,
+          order.id,
+          user.id,
+          `Released on approved cancellation of ${order.orderNumber}`,
+        );
 
         await tx.order.update({
           where: { id: order.id },

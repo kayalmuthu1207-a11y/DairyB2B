@@ -92,6 +92,13 @@ export class DeliveryService {
     if (!order.delivery) {
       throwApiError(409, 'delivery_not_started', 'Order must be dispatched before recording delivery events.');
     }
+    if (order.status !== 'dispatched') {
+      throwApiError(
+        409,
+        'invalid_order_state',
+        `Delivery events can only be recorded while order is dispatched (current: ${order.status}).`,
+      );
+    }
 
     const manufacturer = await this.prisma.business.findUnique({ where: { id: order.manufacturerBusinessId } });
     if (manufacturer?.status === 'suspended') {
@@ -128,6 +135,17 @@ export class DeliveryService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string; status: DeliveryStatus }>>`
+        SELECT "id", "status" FROM "Delivery" WHERE "id" = ${order.delivery!.id} FOR UPDATE
+      `;
+      if (!locked.length || !ALLOWED_DELIVERY_TRANSITIONS[locked[0].status].includes(nextStatus)) {
+        throwApiError(
+          409,
+          'invalid_delivery_state',
+          `Delivery status changed concurrently and cannot transition to ${nextStatus}.`,
+        );
+      }
+
       await tx.delivery.update({
         where: { id: order.delivery!.id },
         data: {
@@ -140,7 +158,7 @@ export class DeliveryService {
       await tx.deliveryEvent.create({
         data: {
           deliveryId: order.delivery!.id,
-          fromStatus: currentStatus,
+          fromStatus: locked[0].status,
           toStatus: nextStatus,
           note: note ?? (proofOfDeliveryNote ? `POD: ${proofOfDeliveryNote}` : null),
           actorUserId: user.id,

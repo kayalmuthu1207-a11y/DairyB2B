@@ -1,8 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { ComplaintStatus, ComplaintType, Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { AccessService } from '../common/access.service';
 import { isNonEmptyString, throwApiError } from '../common/errors';
+import { resolveContainedUploadPath, validateAndDecodeUpload } from '../common/upload.security';
 import { PrismaService } from '../prisma/prisma.service';
+
+const COMPLAINT_UPLOAD_DIR = resolve(process.cwd(), 'uploads', 'complaints');
 
 @Injectable()
 export class ComplaintsService {
@@ -103,6 +109,7 @@ export class ComplaintsService {
         },
         include: {
           reportedBy: { select: { id: true, fullName: true } },
+          evidence: true,
         },
       });
 
@@ -171,5 +178,122 @@ export class ComplaintsService {
 
       return updated;
     });
+  }
+
+  async attachEvidence(
+    req: any,
+    complaintId: string,
+    file?: { originalname: string; mimetype: string; buffer: Buffer },
+    body?: any,
+  ) {
+    const user = await this.accessService.requireUser(req);
+    if (user.role !== 'retailer_owner' && user.role !== 'retailer_staff') {
+      throwApiError(403, 'retailer_only', 'Only retailer owners or assigned branch staff can upload complaint evidence.');
+    }
+
+    const complaint = await this.prisma.complaint.findUnique({
+      where: { id: complaintId },
+      include: { order: true },
+    });
+    if (!complaint || complaint.order.retailerBusinessId !== user.businessId) {
+      throwApiError(404, 'complaint_not_found', 'Complaint not found.');
+    }
+
+    if (user.role === 'retailer_staff') {
+      const branchIds = await this.accessService.getAssignedBranchIds(user.id);
+      if (!branchIds.includes(complaint.order.retailerBranchId)) {
+        throwApiError(404, 'complaint_not_found', 'Complaint not found.');
+      }
+    }
+
+    if (complaint.status === 'resolved') {
+      throwApiError(409, 'invalid_complaint_state', 'Cannot attach evidence to a resolved complaint.');
+    }
+
+    const validated = validateAndDecodeUpload({
+      file,
+      body,
+      defaultBaseName: 'complaint-evidence',
+    });
+
+    await mkdir(COMPLAINT_UPLOAD_DIR, { recursive: true });
+    const storageKey = `${complaint.id}-${randomUUID()}.${validated.extension}`;
+    const targetPath = resolveContainedUploadPath(COMPLAINT_UPLOAD_DIR, storageKey);
+    await writeFile(targetPath, validated.buffer);
+
+    return this.prisma.$transaction(async (tx) => {
+      const evidence = await tx.complaintEvidence.create({
+        data: {
+          complaintId: complaint.id,
+          fileName: validated.fileName,
+          contentType: validated.mimeType,
+          storageKey,
+          byteSize: validated.buffer.byteLength,
+        },
+      });
+
+      await this.accessService.writeAuditLog(tx, {
+        actorUserId: user.id,
+        businessId: complaint.order.retailerBusinessId,
+        entityType: 'complaint',
+        entityId: complaint.id,
+        action: 'complaint_evidence_uploaded',
+        metadata: {
+          evidenceId: evidence.id,
+          fileName: validated.fileName,
+          contentType: validated.mimeType,
+          byteSize: validated.buffer.byteLength,
+        },
+      });
+
+      return evidence;
+    });
+  }
+
+  async getEvidenceFile(req: any, evidenceId: string) {
+    const user = await this.accessService.requireUser(req);
+    const evidence = await this.prisma.complaintEvidence.findUnique({
+      where: { id: evidenceId },
+      include: {
+        complaint: {
+          include: { order: true },
+        },
+      },
+    });
+    if (!evidence) {
+      throwApiError(404, 'complaint_evidence_not_found', 'Complaint evidence not found.');
+    }
+
+    const order = evidence.complaint.order;
+    let canRead = false;
+    if (user.role === 'platform_admin') {
+      canRead = true;
+    } else if (user.role === 'manufacturer_owner' && order.manufacturerBusinessId === user.businessId) {
+      canRead = true;
+    } else if (user.role === 'manufacturer_staff' && order.manufacturerBusinessId === user.businessId) {
+      const unitIds = await this.accessService.getAssignedUnitIds(user.id);
+      canRead = Boolean(order.productionUnitId && unitIds.includes(order.productionUnitId));
+    } else if (user.role === 'retailer_owner' && order.retailerBusinessId === user.businessId) {
+      canRead = true;
+    } else if (user.role === 'retailer_staff' && order.retailerBusinessId === user.businessId) {
+      const branchIds = await this.accessService.getAssignedBranchIds(user.id);
+      canRead = branchIds.includes(order.retailerBranchId);
+    }
+
+    if (!canRead) {
+      throwApiError(404, 'complaint_evidence_not_found', 'Complaint evidence not found.');
+    }
+
+    const filePath = resolveContainedUploadPath(COMPLAINT_UPLOAD_DIR, evidence.storageKey);
+    const content = await readFile(filePath).catch(() => null);
+    if (!content) {
+      throwApiError(404, 'complaint_evidence_not_found', 'Evidence file could not be located on disk.');
+    }
+
+    return {
+      buffer: content,
+      fileName: evidence.fileName || 'complaint-evidence',
+      contentType: evidence.contentType || 'application/octet-stream',
+    };
   }
 }

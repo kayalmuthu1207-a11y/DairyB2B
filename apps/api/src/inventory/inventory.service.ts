@@ -57,12 +57,16 @@ export class InventoryService {
   }
 
   private serializeBatch(batch: any, leadDays: number | null) {
-    const quantityAvailable = batch.quantityOnHand - batch.quantityReserved;
+    const quantityAvailable = Math.max(0, batch.quantityOnHand - batch.quantityReserved);
+    const now = new Date();
+    const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const isExpired = Boolean(batch.expiryDate && batch.expiryDate < todayUtc);
     return {
       ...batch,
       manufacturingDate: batch.manufacturingDate ? batch.manufacturingDate.toISOString().slice(0, 10) : null,
       expiryDate: batch.expiryDate ? batch.expiryDate.toISOString().slice(0, 10) : null,
       quantityAvailable,
+      isExpired,
       withinAlertLeadTime: this.isWithinLeadTime(batch.expiryDate, leadDays),
     };
   }
@@ -199,14 +203,21 @@ export class InventoryService {
     if (category.tracksBatches && !lotCode) {
       throwApiError(400, 'validation_failed', `Category "${category.name}" tracks batches; lotCode is required.`);
     }
-    if (category.tracksExpiry && !expiryDate) {
-      throwApiError(400, 'validation_failed', `Category "${category.name}" tracks expiry; expiryDate is required.`);
-    }
-    if (!category.tracksBatches && !category.tracksExpiry && (lotCode || expiryDate)) {
+    if (!category.tracksBatches && lotCode) {
       throwApiError(
         400,
         'validation_failed',
-        `Category "${category.name}" does not track batches or expiry; omit lotCode and expiryDate.`,
+        `Category "${category.name}" does not track batches; omit lotCode.`,
+      );
+    }
+    if (category.tracksExpiry && !expiryDate) {
+      throwApiError(400, 'validation_failed', `Category "${category.name}" tracks expiry; expiryDate is required.`);
+    }
+    if (!category.tracksExpiry && expiryDate) {
+      throwApiError(
+        400,
+        'validation_failed',
+        `Category "${category.name}" does not track expiry; omit expiryDate.`,
       );
     }
     if (manufacturingDate && expiryDate && expiryDate < manufacturingDate) {
@@ -245,14 +256,26 @@ export class InventoryService {
           });
         }
       } else {
-        const existingRows = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT "id" FROM "InventoryBatch"
+        const existingRows = await tx.$queryRaw<Array<{ id: string; expiryDate: Date | null }>>`
+          SELECT "id", "expiryDate" FROM "InventoryBatch"
           WHERE "variantId" = ${variant.id}
             AND "productionUnitId" = ${unit.id}
             AND "lotCode" = ${lotCode}
           FOR UPDATE
         `;
         if (existingRows.length > 0) {
+          const existingExpiry = existingRows[0].expiryDate
+            ? existingRows[0].expiryDate.toISOString().slice(0, 10)
+            : null;
+          const incomingExpiry = expiryDate ? expiryDate.toISOString().slice(0, 10) : null;
+          if (existingExpiry && incomingExpiry && existingExpiry !== incomingExpiry) {
+            throwApiError(
+              409,
+              'lot_expiry_conflict',
+              `Lot ${lotCode} already exists with expiryDate ${existingExpiry}; cannot receive stock into the same lot with expiryDate ${incomingExpiry}.`,
+            );
+          }
+
           batch = await tx.inventoryBatch.update({
             where: { id: existingRows[0].id },
             data: {

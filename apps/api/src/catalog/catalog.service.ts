@@ -21,7 +21,7 @@ export class CatalogService {
         const totalAvailable = totalOnHand - totalReserved;
         return {
           ...variant,
-          quantityIncrementEnforced: false,
+          quantityIncrementEnforced: Boolean(variant.quantityIncrement),
           stockSummary: {
             totalOnHand,
             totalReserved,
@@ -71,6 +71,49 @@ export class CatalogService {
     });
 
     return products.map((product) => this.serializeProductForManufacturer(product));
+  }
+
+  async getManufacturerProductById(req: any, productId: string) {
+    const user = await this.accessService.requireUser(req);
+    if (user.role !== 'manufacturer_owner' && user.role !== 'manufacturer_staff') {
+      throwApiError(403, 'wrong_business_type', 'Manufacturer access required.');
+    }
+    const business = await this.accessService.requireBusiness(user);
+
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, businessId: business.id },
+      include: {
+        category: true,
+        variants: {
+          include: {
+            priceTiers: { orderBy: { minQuantity: 'asc' } },
+            unitAvailabilities: {
+              include: {
+                productionUnit: { select: { id: true, name: true, status: true } },
+              },
+            },
+            inventoryBatches: {
+              select: {
+                id: true,
+                productionUnitId: true,
+                lotCode: true,
+                manufacturingDate: true,
+                expiryDate: true,
+                quantityOnHand: true,
+                quantityReserved: true,
+              },
+            },
+          },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    if (!product) {
+      throwApiError(404, 'product_not_found', 'Product not found.');
+    }
+
+    return this.serializeProductForManufacturer(product);
   }
 
   async createProduct(req: any, input: any) {
@@ -167,6 +210,45 @@ export class CatalogService {
     }
   }
 
+  private async assertPublishedInvariantIfNeeded(
+    tx: Prisma.TransactionClient,
+    productId: string,
+    productStatus: ProductStatus,
+  ) {
+    if (productStatus !== 'published') {
+      return;
+    }
+
+    const variants = await tx.productVariant.findMany({
+      where: { productId, status: 'active' },
+      include: {
+        priceTiers: true,
+        unitAvailabilities: {
+          where: { isAvailable: true },
+          include: { productionUnit: true },
+        },
+      },
+    });
+
+    const stillPublishable = variants.some((variant) => {
+      const hasValidTier =
+        variant.priceTiers.length > 0 &&
+        variant.priceTiers.some((tier) => tier.minQuantity <= variant.moq);
+      const hasActiveUnit = variant.unitAvailabilities.some(
+        (avail) => avail.isAvailable && avail.productionUnit.status === 'active',
+      );
+      return hasValidTier && hasActiveUnit;
+    });
+
+    if (!stillPublishable) {
+      throwApiError(
+        409,
+        'not_publishable',
+        'A published product must keep at least one active variant with a qualifying price tier and an active available production unit. Unpublish the product to draft first.',
+      );
+    }
+  }
+
   async updateProduct(req: any, productId: string, input: any) {
     const user = await this.accessService.requireUser(req);
     if (user.role !== 'manufacturer_owner') {
@@ -190,10 +272,44 @@ export class CatalogService {
       await this.verifyPublishable(business.id, business.status, productId);
     }
 
-    if (input?.categoryId) {
+    if (input?.categoryId && String(input.categoryId) !== existing.categoryId) {
       const category = await this.prisma.productCategory.findUnique({ where: { id: String(input.categoryId) } });
       if (!category) {
         throwApiError(400, 'validation_failed', 'Invalid categoryId.');
+      }
+
+      const existingBatches = await this.prisma.inventoryBatch.findMany({
+        where: { variant: { productId: existing.id } },
+        select: { lotCode: true, expiryDate: true },
+      });
+
+      if (category.tracksBatches && existingBatches.some((b) => !b.lotCode)) {
+        throwApiError(
+          409,
+          'category_stock_shape_conflict',
+          'Existing stock rows without lotCode conflict with switching to a batch-tracked category.',
+        );
+      }
+      if (category.tracksExpiry && existingBatches.some((b) => !b.expiryDate)) {
+        throwApiError(
+          409,
+          'category_stock_shape_conflict',
+          'Existing stock rows without expiryDate conflict with switching to an expiry-tracked category.',
+        );
+      }
+      if (!category.tracksBatches && existingBatches.some((b) => Boolean(b.lotCode))) {
+        throwApiError(
+          409,
+          'category_stock_shape_conflict',
+          'Existing stock rows with lotCode conflict with switching to a non-batch-tracked category.',
+        );
+      }
+      if (!category.tracksExpiry && existingBatches.some((b) => Boolean(b.expiryDate))) {
+        throwApiError(
+          409,
+          'category_stock_shape_conflict',
+          'Existing stock rows with expiryDate conflict with switching to a non-expiry-tracked category.',
+        );
       }
     }
 
@@ -293,7 +409,7 @@ export class CatalogService {
 
     return {
       ...variant,
-      quantityIncrementEnforced: false,
+      quantityIncrementEnforced: Boolean(variant.quantityIncrement),
     };
   }
 
@@ -306,6 +422,7 @@ export class CatalogService {
 
     const existing = await this.prisma.productVariant.findFirst({
       where: { id: variantId, businessId: business.id },
+      include: { product: { select: { id: true, status: true } } },
     });
     if (!existing) {
       throwApiError(404, 'variant_not_found', 'Product variant not found.');
@@ -316,31 +433,50 @@ export class CatalogService {
       throwApiError(400, 'validation_failed', 'moq must be a positive integer.');
     }
 
+    let nextQuantityIncrement = existing.quantityIncrement;
+    if (input?.quantityIncrement !== undefined) {
+      if (input.quantityIncrement === null) {
+        nextQuantityIncrement = null;
+      } else {
+        const parsedIncrement = Number(input.quantityIncrement);
+        if (!Number.isInteger(parsedIncrement) || parsedIncrement <= 0) {
+          throwApiError(400, 'validation_failed', 'quantityIncrement must be a positive integer when provided.');
+        }
+        nextQuantityIncrement = parsedIncrement;
+      }
+    }
+
     const status = input?.status ? (String(input.status) as VariantStatus) : undefined;
     if (status && !['active', 'inactive'].includes(status)) {
       throwApiError(400, 'validation_failed', 'status must be active or inactive.');
     }
 
-    const updated = await this.prisma.productVariant.update({
-      where: { id: existing.id },
-      data: {
-        ...(input?.displayName ? { displayName: String(input.displayName).trim() } : {}),
-        ...(input?.packageDescription ? { packageDescription: String(input.packageDescription).trim() } : {}),
-        ...(input?.packageSizeText !== undefined ? { packageSizeText: input.packageSizeText ? String(input.packageSizeText).trim() : null } : {}),
-        ...(input?.saleUnit ? { saleUnit: String(input.saleUnit).trim() } : {}),
-        moq: nextMoq,
-        ...(input?.imageUrl !== undefined ? { imageUrl: input.imageUrl ? String(input.imageUrl).trim() : null } : {}),
-        ...(status ? { status } : {}),
-      },
-      include: {
-        priceTiers: { orderBy: { minQuantity: 'asc' } },
-        unitAvailabilities: true,
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.productVariant.update({
+        where: { id: existing.id },
+        data: {
+          ...(input?.displayName ? { displayName: String(input.displayName).trim() } : {}),
+          ...(input?.packageDescription ? { packageDescription: String(input.packageDescription).trim() } : {}),
+          ...(input?.packageSizeText !== undefined ? { packageSizeText: input.packageSizeText ? String(input.packageSizeText).trim() : null } : {}),
+          ...(input?.saleUnit ? { saleUnit: String(input.saleUnit).trim() } : {}),
+          moq: nextMoq,
+          ...(input?.quantityIncrement !== undefined ? { quantityIncrement: nextQuantityIncrement } : {}),
+          ...(input?.imageUrl !== undefined ? { imageUrl: input.imageUrl ? String(input.imageUrl).trim() : null } : {}),
+          ...(status ? { status } : {}),
+        },
+        include: {
+          priceTiers: { orderBy: { minQuantity: 'asc' } },
+          unitAvailabilities: true,
+        },
+      });
+
+      await this.assertPublishedInvariantIfNeeded(tx, existing.product.id, existing.product.status);
+      return saved;
     });
 
     return {
       ...updated,
-      quantityIncrementEnforced: false,
+      quantityIncrementEnforced: Boolean(updated.quantityIncrement),
     };
   }
 
@@ -353,6 +489,7 @@ export class CatalogService {
 
     const variant = await this.prisma.productVariant.findFirst({
       where: { id: variantId, businessId: business.id },
+      include: { product: { select: { id: true, status: true } } },
     });
     if (!variant) {
       throwApiError(404, 'variant_not_found', 'Product variant not found.');
@@ -399,6 +536,8 @@ export class CatalogService {
           unitPricePaise: tier.unitPricePaise,
         })),
       });
+      await this.assertPublishedInvariantIfNeeded(tx, variant.product.id, variant.product.status);
+
       return tx.priceTier.findMany({
         where: { variantId: variant.id },
         orderBy: { minQuantity: 'asc' },
@@ -417,6 +556,7 @@ export class CatalogService {
 
     const variant = await this.prisma.productVariant.findFirst({
       where: { id: variantId, businessId: business.id },
+      include: { product: { select: { id: true, status: true } } },
     });
     if (!variant) {
       throwApiError(404, 'variant_not_found', 'Product variant not found.');
@@ -454,6 +594,8 @@ export class CatalogService {
           },
         });
       }
+
+      await this.assertPublishedInvariantIfNeeded(tx, variant.product.id, variant.product.status);
 
       return tx.variantUnitAvailability.findMany({
         where: { variantId: variant.id },
@@ -688,12 +830,18 @@ export class CatalogService {
       orderBy: [{ brandName: 'asc' }, { name: 'asc' }],
     });
 
+    const now = new Date();
+    const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
     return products.map((product) => {
       const manufacturer = this.serializeDiscoveryManufacturer(product.business);
       const variants = product.variants.map((variant) => {
         const availableUnitIds = new Set(variant.unitAvailabilities.map((u) => u.productionUnitId));
         const activeBatches = variant.inventoryBatches.filter(
-          (b) => availableUnitIds.has(b.productionUnitId) && b.quantityOnHand - b.quantityReserved > 0,
+          (b) =>
+            availableUnitIds.has(b.productionUnitId) &&
+            b.quantityOnHand - b.quantityReserved > 0 &&
+            (b.expiryDate === null || b.expiryDate >= todayUtc),
         );
         const availableStock = activeBatches.reduce(
           (sum, b) => sum + (b.quantityOnHand - b.quantityReserved),
@@ -719,7 +867,7 @@ export class CatalogService {
           saleUnit: variant.saleUnit,
           moq: variant.moq,
           quantityIncrement: variant.quantityIncrement,
-          quantityIncrementEnforced: false,
+          quantityIncrementEnforced: Boolean(variant.quantityIncrement),
           imageUrl: variant.imageUrl ?? product.imageUrl,
           priceTiers: variant.priceTiers,
           isAvailableAtAnyUnit: variant.unitAvailabilities.length > 0,

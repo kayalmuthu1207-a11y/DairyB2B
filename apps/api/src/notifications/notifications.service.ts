@@ -33,6 +33,23 @@ export class NotificationsService {
     });
   }
 
+  async getUnreadCount(req: any) {
+    const user = await this.accessService.requireUser(req);
+    const unreadCount = await this.prisma.notification.count({
+      where: { userId: user.id, readAt: null },
+    });
+    return { unreadCount };
+  }
+
+  async markAllRead(req: any) {
+    const user = await this.accessService.requireUser(req);
+    const result = await this.prisma.notification.updateMany({
+      where: { userId: user.id, readAt: null },
+      data: { readAt: new Date() },
+    });
+    return { updatedCount: result.count };
+  }
+
   async getManufacturerDashboard(req: any) {
     const user = await this.accessService.requireUser(req);
     if (user.role !== 'manufacturer_owner' && user.role !== 'manufacturer_staff') {

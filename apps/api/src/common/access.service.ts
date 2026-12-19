@@ -12,7 +12,11 @@ export class AccessService {
   ) {}
 
   async requireUser(req: any, allowPasswordChangePending = false): Promise<User> {
-    const user = await this.authService.getUserFromRequest(req);
+    const cachedUser = req?.__authUser as User | undefined;
+    const user = cachedUser ?? (await this.authService.getUserFromRequest(req));
+    if (req && !cachedUser) {
+      req.__authUser = user;
+    }
     if (!allowPasswordChangePending && user.mustChangePassword) {
       throwApiError(403, 'password_change_required', 'You must change your temporary password before continuing.');
     }

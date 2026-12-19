@@ -6,9 +6,23 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { BusinessType, LocationStatus, UserRole } from '@prisma/client';
+import * as argon2 from 'argon2';
 import { AuthService } from '../auth/auth.service';
 import { AccessService } from '../common/access.service';
 import { PrismaService } from '../prisma/prisma.service';
+
+const SAFE_USER_SELECT = {
+  id: true,
+  email: true,
+  fullName: true,
+  phone: true,
+  role: true,
+  businessId: true,
+  mustChangePassword: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
 
 @Injectable()
 export class BusinessService {
@@ -141,45 +155,47 @@ export class BusinessService {
       throw new ConflictException('business_already_exists');
     }
 
-    const address = await this.prisma.address.create({
-      data: {
-        line1: String(addressInput.line1),
-        line2: addressInput.line2 ? String(addressInput.line2) : null,
-        city: String(addressInput.city),
-        state: String(addressInput.state),
-        postalCode: String(addressInput.postalCode),
-        country: 'IN',
-      },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const address = await tx.address.create({
+        data: {
+          line1: String(addressInput.line1),
+          line2: addressInput.line2 ? String(addressInput.line2) : null,
+          city: String(addressInput.city),
+          state: String(addressInput.state),
+          postalCode: String(addressInput.postalCode),
+          country: 'IN',
+        },
+      });
 
-    const business = await this.prisma.business.create({
-      data: {
-        type,
-        legalName: String(input.legalName ?? ''),
-        displayName: String(input.displayName ?? ''),
-        email: String(input.email ?? ''),
-        phone: String(input.phone ?? ''),
-        status: 'pending_review',
-        registeredAddressId: address.id,
-        submittedDetails: String(input.submittedDetails ?? ''),
-        gstin: input.gstin ? String(input.gstin) : null,
-        fssaiNumber: input.fssaiNumber ? String(input.fssaiNumber) : null,
-        createdByUserId: user.id,
-      },
-      include: {
-        registeredAddress: true,
-      },
-    });
+      const business = await tx.business.create({
+        data: {
+          type,
+          legalName: String(input.legalName ?? ''),
+          displayName: String(input.displayName ?? ''),
+          email: String(input.email ?? ''),
+          phone: String(input.phone ?? ''),
+          status: 'pending_review',
+          registeredAddressId: address.id,
+          submittedDetails: String(input.submittedDetails ?? ''),
+          gstin: input.gstin ? String(input.gstin) : null,
+          fssaiNumber: input.fssaiNumber ? String(input.fssaiNumber) : null,
+          createdByUserId: user.id,
+        },
+        include: {
+          registeredAddress: true,
+        },
+      });
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { businessId: business.id },
-    });
+      await tx.user.update({
+        where: { id: user.id },
+        data: { businessId: business.id },
+      });
 
-    return {
-      ...business,
-      reviewStatus: business.status,
-    };
+      return {
+        ...business,
+        reviewStatus: business.status,
+      };
+    });
   }
 
   async getCurrentBusiness(userId: string) {
@@ -345,27 +361,29 @@ export class BusinessService {
       throw new BadRequestException('unit address is required');
     }
 
-    const address = await this.prisma.address.create({
-      data: {
-        line1: String(addressInput.line1),
-        line2: addressInput.line2 ? String(addressInput.line2) : null,
-        city: String(addressInput.city),
-        state: String(addressInput.state),
-        postalCode: String(addressInput.postalCode),
-        country: 'IN',
-      },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const address = await tx.address.create({
+        data: {
+          line1: String(addressInput.line1),
+          line2: addressInput.line2 ? String(addressInput.line2) : null,
+          city: String(addressInput.city),
+          state: String(addressInput.state),
+          postalCode: String(addressInput.postalCode),
+          country: 'IN',
+        },
+      });
 
-    return this.prisma.productionUnit.create({
-      data: {
-        businessId: business.id,
-        name: String(input.name),
-        addressId: address.id,
-        contactName: String(input.contactName ?? ''),
-        contactPhone: String(input.contactPhone ?? ''),
-        status: (input.status ?? 'active') as LocationStatus,
-      },
-      include: { address: true },
+      return tx.productionUnit.create({
+        data: {
+          businessId: business.id,
+          name: String(input.name),
+          addressId: address.id,
+          contactName: String(input.contactName ?? ''),
+          contactPhone: String(input.contactPhone ?? ''),
+          status: (input.status ?? 'active') as LocationStatus,
+        },
+        include: { address: true },
+      });
     });
   }
 
@@ -383,46 +401,48 @@ export class BusinessService {
       throw new NotFoundException('production_unit_not_found');
     }
 
-    if (input?.name) {
-      await this.prisma.productionUnit.update({
+    return this.prisma.$transaction(async (tx) => {
+      if (input?.name) {
+        await tx.productionUnit.update({
+          where: { id: unitId },
+          data: { name: String(input.name) },
+        });
+      }
+
+      if (input?.contactName || input?.contactPhone) {
+        await tx.productionUnit.update({
+          where: { id: unitId },
+          data: {
+            contactName: input.contactName ? String(input.contactName) : unit.contactName,
+            contactPhone: input.contactPhone ? String(input.contactPhone) : unit.contactPhone,
+          },
+        });
+      }
+
+      if (input?.status) {
+        await tx.productionUnit.update({
+          where: { id: unitId },
+          data: { status: input.status as LocationStatus },
+        });
+      }
+
+      if (input?.address) {
+        await tx.address.update({
+          where: { id: unit.addressId },
+          data: {
+            line1: input.address.line1 ?? undefined,
+            line2: input.address.line2 ?? undefined,
+            city: input.address.city ?? undefined,
+            state: input.address.state ?? undefined,
+            postalCode: input.address.postalCode ?? undefined,
+          },
+        });
+      }
+
+      return tx.productionUnit.findUnique({
         where: { id: unitId },
-        data: { name: String(input.name) },
+        include: { address: true },
       });
-    }
-
-    if (input?.contactName || input?.contactPhone) {
-      await this.prisma.productionUnit.update({
-        where: { id: unitId },
-        data: {
-          contactName: input.contactName ? String(input.contactName) : unit.contactName,
-          contactPhone: input.contactPhone ? String(input.contactPhone) : unit.contactPhone,
-        },
-      });
-    }
-
-    if (input?.status) {
-      await this.prisma.productionUnit.update({
-        where: { id: unitId },
-        data: { status: input.status as LocationStatus },
-      });
-    }
-
-    if (input?.address) {
-      await this.prisma.address.update({
-        where: { id: unit.addressId },
-        data: {
-          line1: input.address.line1 ?? undefined,
-          line2: input.address.line2 ?? undefined,
-          city: input.address.city ?? undefined,
-          state: input.address.state ?? undefined,
-          postalCode: input.address.postalCode ?? undefined,
-        },
-      });
-    }
-
-    return this.prisma.productionUnit.findUnique({
-      where: { id: unitId },
-      include: { address: true },
     });
   }
 
@@ -472,27 +492,29 @@ export class BusinessService {
       throw new BadRequestException('branch address is required');
     }
 
-    const address = await this.prisma.address.create({
-      data: {
-        line1: String(addressInput.line1),
-        line2: addressInput.line2 ? String(addressInput.line2) : null,
-        city: String(addressInput.city),
-        state: String(addressInput.state),
-        postalCode: String(addressInput.postalCode),
-        country: 'IN',
-      },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const address = await tx.address.create({
+        data: {
+          line1: String(addressInput.line1),
+          line2: addressInput.line2 ? String(addressInput.line2) : null,
+          city: String(addressInput.city),
+          state: String(addressInput.state),
+          postalCode: String(addressInput.postalCode),
+          country: 'IN',
+        },
+      });
 
-    return this.prisma.retailerBranch.create({
-      data: {
-        businessId: business.id,
-        name: String(input.name),
-        addressId: address.id,
-        contactName: String(input.contactName ?? ''),
-        contactPhone: String(input.contactPhone ?? ''),
-        status: (input.status ?? 'active') as LocationStatus,
-      },
-      include: { address: true },
+      return tx.retailerBranch.create({
+        data: {
+          businessId: business.id,
+          name: String(input.name),
+          addressId: address.id,
+          contactName: String(input.contactName ?? ''),
+          contactPhone: String(input.contactPhone ?? ''),
+          status: (input.status ?? 'active') as LocationStatus,
+        },
+        include: { address: true },
+      });
     });
   }
 
@@ -510,46 +532,48 @@ export class BusinessService {
       throw new NotFoundException('retailer_branch_not_found');
     }
 
-    if (input?.name) {
-      await this.prisma.retailerBranch.update({
+    return this.prisma.$transaction(async (tx) => {
+      if (input?.name) {
+        await tx.retailerBranch.update({
+          where: { id: branchId },
+          data: { name: String(input.name) },
+        });
+      }
+
+      if (input?.contactName || input?.contactPhone) {
+        await tx.retailerBranch.update({
+          where: { id: branchId },
+          data: {
+            contactName: input.contactName ? String(input.contactName) : branch.contactName,
+            contactPhone: input.contactPhone ? String(input.contactPhone) : branch.contactPhone,
+          },
+        });
+      }
+
+      if (input?.status) {
+        await tx.retailerBranch.update({
+          where: { id: branchId },
+          data: { status: input.status as LocationStatus },
+        });
+      }
+
+      if (input?.address) {
+        await tx.address.update({
+          where: { id: branch.addressId },
+          data: {
+            line1: input.address.line1 ?? undefined,
+            line2: input.address.line2 ?? undefined,
+            city: input.address.city ?? undefined,
+            state: input.address.state ?? undefined,
+            postalCode: input.address.postalCode ?? undefined,
+          },
+        });
+      }
+
+      return tx.retailerBranch.findUnique({
         where: { id: branchId },
-        data: { name: String(input.name) },
+        include: { address: true },
       });
-    }
-
-    if (input?.contactName || input?.contactPhone) {
-      await this.prisma.retailerBranch.update({
-        where: { id: branchId },
-        data: {
-          contactName: input.contactName ? String(input.contactName) : branch.contactName,
-          contactPhone: input.contactPhone ? String(input.contactPhone) : branch.contactPhone,
-        },
-      });
-    }
-
-    if (input?.status) {
-      await this.prisma.retailerBranch.update({
-        where: { id: branchId },
-        data: { status: input.status as LocationStatus },
-      });
-    }
-
-    if (input?.address) {
-      await this.prisma.address.update({
-        where: { id: branch.addressId },
-        data: {
-          line1: input.address.line1 ?? undefined,
-          line2: input.address.line2 ?? undefined,
-          city: input.address.city ?? undefined,
-          state: input.address.state ?? undefined,
-          postalCode: input.address.postalCode ?? undefined,
-        },
-      });
-    }
-
-    return this.prisma.retailerBranch.findUnique({
-      where: { id: branchId },
-      include: { address: true },
     });
   }
 
@@ -570,7 +594,8 @@ export class BusinessService {
         businessId: user.businessId,
         role: { in: user.role === 'manufacturer_owner' ? ['manufacturer_staff'] : ['retailer_staff'] },
       },
-      include: {
+      select: {
+        ...SAFE_USER_SELECT,
         assignments: {
           include: {
             productionUnit: true,
@@ -593,34 +618,51 @@ export class BusinessService {
     }
     this.requireBusinessOwner(owner, business);
 
+    const email = String(input?.email ?? '').trim().toLowerCase();
+    const fullName = String(input?.fullName ?? '').trim();
+    const initialPassword = String(input?.initialPassword ?? '');
+    if (!email || !fullName || initialPassword.length < 8 || initialPassword.length > 72) {
+      throw new BadRequestException('valid email, fullName, and initialPassword (8-72 characters) are required');
+    }
+
+    const existing = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException('email_in_use');
+    }
+
     const assignments = await this.validateStaffAssignments(business.id, business.type, input?.assignments);
-    const hashedPassword = await import('argon2').then((argon2) => argon2.hash(String(input.initialPassword ?? '')));
+    const hashedPassword = await argon2.hash(initialPassword);
     const staffRole = business.type === 'manufacturer' ? 'manufacturer_staff' : 'retailer_staff';
 
-    const newUser = await this.prisma.user.create({
-      data: {
-        email: String(input.email ?? '').trim().toLowerCase(),
-        passwordHash: hashedPassword,
-        fullName: String(input.fullName ?? ''),
-        phone: input.phone ? String(input.phone) : null,
-        role: staffRole as UserRole,
-        businessId: business.id,
-        mustChangePassword: true,
-        status: 'active',
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const newUser = await tx.user.create({
+        data: {
+          email,
+          passwordHash: hashedPassword,
+          fullName,
+          phone: input?.phone ? String(input.phone).trim() : null,
+          role: staffRole as UserRole,
+          businessId: business.id,
+          mustChangePassword: true,
+          status: 'active',
+        },
+        select: SAFE_USER_SELECT,
+      });
+
+      const createdAssignments = await Promise.all(
+        assignments.map((assignment) =>
+          tx.staffAssignment.create({ data: { userId: newUser.id, ...assignment } }),
+        ),
+      );
+
+      return {
+        user: newUser,
+        assignments: createdAssignments,
+      };
     });
-
-    const createdAssignments = await Promise.all(
-      assignments.map((assignment) => this.prisma.staffAssignment.create({ data: { userId: newUser.id, ...assignment } })),
-    );
-
-    return {
-      user: {
-        ...newUser,
-        password: undefined,
-      },
-      assignments: createdAssignments,
-    };
   }
 
   async updateStaff(userId: string, staffId: string, input: any) {
@@ -642,6 +684,7 @@ export class BusinessService {
         businessId: owner.businessId ?? undefined,
         role: staffRole,
       },
+      select: { id: true },
     });
 
     if (!staff) {
@@ -656,15 +699,22 @@ export class BusinessService {
       ? undefined
       : await this.validateStaffAssignments(business.id, business.type, input.assignments, true);
 
-    if (input?.status) {
-      await this.prisma.user.update({
-        where: { id: staffId },
-        data: { status: input.status },
-      });
-    }
+    return this.prisma.$transaction(async (transaction) => {
+      if (input?.status) {
+        await transaction.user.update({
+          where: { id: staffId },
+          data: { status: input.status },
+        });
+      }
 
-    if (assignments) {
-      await this.prisma.$transaction(async (transaction) => {
+      if (input?.status === 'disabled') {
+        await transaction.refreshToken.updateMany({
+          where: { userId: staffId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
+      if (assignments) {
         await transaction.staffAssignment.deleteMany({ where: { userId: staffId } });
         for (const assignment of assignments) {
           await transaction.staffAssignment.create({
@@ -675,12 +725,15 @@ export class BusinessService {
             },
           });
         }
-      });
-    }
+      }
 
-    return this.prisma.user.findUnique({
-      where: { id: staffId },
-      include: { assignments: true },
+      return transaction.user.findUnique({
+        where: { id: staffId },
+        select: {
+          ...SAFE_USER_SELECT,
+          assignments: true,
+        },
+      });
     });
   }
 

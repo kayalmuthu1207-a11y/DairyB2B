@@ -1,20 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { ComplianceStatus, FssaiLicenceType } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { AccessService } from '../common/access.service';
 import { isNonEmptyString, throwApiError } from '../common/errors';
+import { resolveContainedUploadPath, validateAndDecodeUpload } from '../common/upload.security';
 import { PrismaService } from '../prisma/prisma.service';
 
-const ALLOWED_MIME_TYPES = new Set([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-]);
-
-const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const COMPLIANCE_UPLOAD_DIR = resolve(process.cwd(), 'uploads', 'compliance');
 
 function parseDateOnly(value: unknown, field: string): Date {
@@ -169,51 +162,34 @@ export class ComplianceService {
       throwApiError(404, 'compliance_record_not_found', 'Compliance record not found.');
     }
 
-    let documentFileName: string;
-    let documentMimeType: string;
-    let buffer: Buffer;
-
-    if (file) {
-      documentFileName = file.originalname;
-      documentMimeType = file.mimetype;
-      buffer = file.buffer;
-    } else if (body?.fileName && body?.contentType && body?.base64Content) {
-      documentFileName = String(body.fileName).trim();
-      documentMimeType = String(body.contentType).trim();
-      buffer = Buffer.from(String(body.base64Content), 'base64');
-    } else {
-      throwApiError(400, 'validation_failed', 'A PDF, JPEG, PNG, or WebP document file is required.');
-    }
-
-    if (!ALLOWED_MIME_TYPES.has(documentMimeType)) {
-      throwApiError(400, 'invalid_file_type', 'Only PDF, JPEG, PNG, and WebP files are allowed.');
-    }
-
-    if (buffer.byteLength < 1 || buffer.byteLength > MAX_DOCUMENT_BYTES) {
-      throwApiError(400, 'invalid_file_size', 'Document must be between 1 byte and 5 MB.');
-    }
+    const validated = validateAndDecodeUpload({
+      file,
+      body,
+      defaultBaseName: 'compliance-document',
+    });
 
     await mkdir(COMPLIANCE_UPLOAD_DIR, { recursive: true });
-    const safeExt = documentMimeType === 'application/pdf'
-      ? 'pdf'
-      : documentMimeType === 'image/png'
-        ? 'png'
-        : documentMimeType === 'image/webp'
-          ? 'webp'
-          : 'jpg';
-    const storageKey = `${existing.id}-${randomUUID()}.${safeExt}`;
-    await writeFile(join(COMPLIANCE_UPLOAD_DIR, storageKey), buffer);
+    const storageKey = `${existing.id}-${randomUUID()}.${validated.extension}`;
+    const targetPath = resolveContainedUploadPath(COMPLIANCE_UPLOAD_DIR, storageKey);
+    await writeFile(targetPath, validated.buffer);
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const resetForReReview = existing.status !== 'pending';
       const saved = await tx.complianceRecord.update({
         where: { id: existing.id },
         data: {
-          documentFileName,
-          documentMimeType,
+          documentFileName: validated.fileName,
+          documentMimeType: validated.mimeType,
           documentStorageKey: storageKey,
-          documentByteSize: buffer.byteLength,
-          // Reset to pending if re-uploaded after rejection
-          status: existing.status === 'rejected' ? 'pending' : existing.status,
+          documentByteSize: validated.buffer.byteLength,
+          ...(resetForReReview
+            ? {
+                status: 'pending',
+                reviewedByUserId: null,
+                reviewedAt: null,
+                reviewNotes: null,
+              }
+            : {}),
         },
         include: {
           submittedBy: { select: { id: true, fullName: true, email: true } },
@@ -227,11 +203,20 @@ export class ComplianceService {
         entityType: 'compliance_record',
         entityId: existing.id,
         action: 'compliance_document_uploaded',
-        metadata: { documentFileName, documentMimeType, byteSize: buffer.byteLength },
+        metadata: {
+          documentFileName: validated.fileName,
+          documentMimeType: validated.mimeType,
+          byteSize: validated.buffer.byteLength,
+        },
       });
 
       return saved;
     });
+
+    if (existing.documentStorageKey && existing.documentStorageKey !== storageKey) {
+      const oldPath = resolveContainedUploadPath(COMPLIANCE_UPLOAD_DIR, existing.documentStorageKey);
+      await unlink(oldPath).catch(() => undefined);
+    }
 
     return this.serializeRecord(updated);
   }
@@ -249,7 +234,7 @@ export class ComplianceService {
       throwApiError(404, 'compliance_document_not_found', 'Compliance document not found.');
     }
 
-    const filePath = join(COMPLIANCE_UPLOAD_DIR, record.documentStorageKey);
+    const filePath = resolveContainedUploadPath(COMPLIANCE_UPLOAD_DIR, record.documentStorageKey);
     const content = await readFile(filePath).catch(() => null);
     if (!content) {
       throwApiError(404, 'compliance_document_not_found', 'Document file could not be located on disk.');

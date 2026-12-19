@@ -40,49 +40,167 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
   }
 }
 
+let activeAccessToken: string | null = null;
+const retiredAccessTokens = new Set<string>();
+let pendingRefreshPromise: Promise<AuthSession> | null = null;
+let refreshTerminalFailure = false;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function getErrorMessage(payload: unknown, status: number): string {
-  if (isRecord(payload) && typeof payload.message === 'string') {
-    if (payload.message === 'email_in_use') {
-      return 'An account with this email already exists.';
+const CODE_MESSAGES: Record<string, string> = {
+  email_in_use: 'An account with this email already exists.',
+  invalid_credentials: 'Invalid email or password.',
+  missing_token: 'Sign in required. Please log in to continue.',
+  invalid_token: 'Your session expired. Please sign in again.',
+  missing_refresh_token: 'No active session cookie found. Please sign in.',
+  invalid_refresh_token: 'Your session is no longer valid. Please sign in again.',
+  refresh_token_reused: 'Session security check triggered. Please sign in again.',
+  password_change_required: 'You must change your temporary password before continuing.',
+  owner_only: 'Only a business owner can perform this action.',
+  admin_only: 'Platform administrator access is required.',
+  business_required: 'Complete your business profile first.',
+  business_not_approved: 'Your business must be approved by an administrator first.',
+  retailer_not_approved: 'The selected retailer business is not approved yet.',
+  business_already_exists: 'A business profile already exists for this account.',
+  too_many_requests: 'Too many requests. Please wait a moment and try again.',
+};
+
+function getErrorDetails(payload: unknown, status: number): { message: string; code?: string } {
+  if (isRecord(payload)) {
+    const rawCode =
+      typeof payload.code === 'string'
+        ? payload.code
+        : isRecord(payload.error) && typeof payload.error.code === 'string'
+          ? payload.error.code
+          : undefined;
+
+    if (typeof payload.message === 'string') {
+      const mapped = CODE_MESSAGES[payload.message] ?? (rawCode ? CODE_MESSAGES[rawCode] : undefined);
+      return {
+        message: mapped && payload.message === rawCode ? mapped : payload.message,
+        code: rawCode,
+      };
     }
 
-    return payload.message;
-  }
+    if (Array.isArray(payload.message)) {
+      const messages = payload.message.filter((message): message is string => typeof message === 'string');
+      if (messages.length > 0) {
+        return { message: messages.join(' '), code: rawCode };
+      }
+    }
 
-  if (isRecord(payload) && Array.isArray(payload.message)) {
-    const messages = payload.message.filter((message): message is string => typeof message === 'string');
-    if (messages.length > 0) {
-      return messages.join(' ');
+    if (isRecord(payload.error) && typeof payload.error.message === 'string') {
+      return { message: payload.error.message, code: rawCode };
+    }
+
+    if (rawCode && CODE_MESSAGES[rawCode]) {
+      return { message: CODE_MESSAGES[rawCode], code: rawCode };
     }
   }
 
-  return `Request failed with status ${status}.`;
+  return { message: `Request failed with status ${status}.` };
 }
 
-async function requestJson<T = unknown>(path: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
+async function runWithRefreshLock<T>(work: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function') {
+    return navigator.locks.request('dairylink_live_auth_refresh', { mode: 'exclusive' }, () => work());
+  }
+  return work();
+}
+
+async function refreshLiveSession(): Promise<AuthSession> {
+  if (!pendingRefreshPromise) {
+    pendingRefreshPromise = runWithRefreshLock(async () => {
+      const previousToken = activeAccessToken;
+      try {
+        const payload = await requestJsonRaw('/auth/refresh', { method: 'POST' }, undefined, false);
+        const session = parseAuthSession(payload);
+        if (previousToken && previousToken !== session.accessToken) {
+          retiredAccessTokens.add(previousToken);
+        }
+        retiredAccessTokens.delete(session.accessToken);
+        activeAccessToken = session.accessToken;
+        refreshTerminalFailure = false;
+        return session;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          refreshTerminalFailure = true;
+          activeAccessToken = null;
+        }
+        throw error;
+      }
+    }).finally(() => {
+      pendingRefreshPromise = null;
+    });
+  }
+  return pendingRefreshPromise;
+}
+
+function resolveAccessToken(explicitToken?: string): string | undefined {
+  if (explicitToken && !retiredAccessTokens.has(explicitToken)) {
+    return explicitToken;
+  }
+  return activeAccessToken ?? undefined;
+}
+
+async function executeFetch(
+  path: string,
+  init: RequestInit = {},
+  accessToken?: string,
+  isMultipart = false,
+): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (init.body !== undefined) {
+  if (!isMultipart && init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  if (accessToken) {
-    headers.set('Authorization', `Bearer ${accessToken}`);
+  const tokenToUse = resolveAccessToken(accessToken);
+  if (tokenToUse) {
+    headers.set('Authorization', `Bearer ${tokenToUse}`);
   }
 
-  const response = await fetch(`/api${path}`, {
+  return fetch(`/api${path}`, {
     ...init,
     credentials: 'include',
     headers,
   });
+}
+
+async function requestJsonRaw<T = unknown>(
+  path: string,
+  init: RequestInit = {},
+  accessToken?: string,
+  allowRefresh = true,
+  isMultipart = false,
+): Promise<T> {
+  let response = await executeFetch(path, init, accessToken, isMultipart);
+
+  if (
+    response.status === 401 &&
+    allowRefresh &&
+    !refreshTerminalFailure &&
+    !path.startsWith('/auth/') &&
+    (accessToken || activeAccessToken)
+  ) {
+    try {
+      const tokenSent = resolveAccessToken(accessToken);
+      if (tokenSent) {
+        retiredAccessTokens.add(tokenSent);
+      }
+      const refreshed = await refreshLiveSession();
+      response = await executeFetch(path, init, refreshed.accessToken, isMultipart);
+    } catch {
+      activeAccessToken = null;
+    }
+  }
 
   let payload: unknown;
   try {
@@ -99,7 +217,8 @@ async function requestJson<T = unknown>(path: string, init: RequestInit = {}, ac
   }
 
   if (!response.ok) {
-    throw new ApiError(getErrorMessage(payload, response.status), response.status);
+    const { message, code } = getErrorDetails(payload, response.status);
+    throw new ApiError(message, response.status, code);
   }
 
   return payload as T;
@@ -172,17 +291,17 @@ export async function fetchHealth(): Promise<HealthResponse> {
   if (isDemoRepositoryEnabled()) {
     return demoRequest<HealthResponse>('/health');
   }
-  return requestJson<HealthResponse>('/health');
+  return requestJsonRaw<HealthResponse>('/health', {}, undefined, false);
 }
 
 export async function registerAccount(input: RegistrationInput): Promise<RegisteredAccount> {
   if (isDemoRepositoryEnabled()) {
     return demoRegister(input.fullName, input.email, input.password, input.role);
   }
-  const payload = await requestJson('/auth/register', {
+  const payload = await requestJsonRaw('/auth/register', {
     method: 'POST',
     body: JSON.stringify(input),
-  });
+  }, undefined, false);
 
   if (
     !isRecord(payload) ||
@@ -194,6 +313,9 @@ export async function registerAccount(input: RegistrationInput): Promise<Registe
     throw new Error('The server did not confirm account creation.');
   }
 
+  retiredAccessTokens.clear();
+  refreshTerminalFailure = false;
+  activeAccessToken = payload.accessToken;
   return { email: payload.data.email, fullName: payload.data.fullName };
 }
 
@@ -201,27 +323,34 @@ export async function signIn(email: string, password: string): Promise<AuthSessi
   if (isDemoRepositoryEnabled()) {
     return demoSignIn(email, password);
   }
-  const payload = await requestJson('/auth/login', {
+  const payload = await requestJsonRaw('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
-  });
-  return parseAuthSession(payload);
+  }, undefined, false);
+  const session = parseAuthSession(payload);
+  retiredAccessTokens.clear();
+  refreshTerminalFailure = false;
+  activeAccessToken = session.accessToken;
+  return session;
 }
 
 export async function restoreSession(): Promise<AuthSession> {
   if (isDemoRepositoryEnabled()) {
     return demoRestoreSession();
   }
-  const payload = await requestJson('/auth/refresh', { method: 'POST' });
-  return parseAuthSession(payload);
+  refreshTerminalFailure = false;
+  return refreshLiveSession();
 }
 
 export async function signOut(): Promise<void> {
+  activeAccessToken = null;
+  retiredAccessTokens.clear();
+  refreshTerminalFailure = false;
   if (isDemoRepositoryEnabled()) {
     demoSignOut();
     return;
   }
-  await requestJson('/auth/logout', { method: 'POST' });
+  await requestJsonRaw('/auth/logout', { method: 'POST' }, undefined, false);
 }
 
 export async function requestApi<T>(
@@ -232,7 +361,83 @@ export async function requestApi<T>(
   if (isDemoRepositoryEnabled()) {
     return Promise.resolve(demoRequest<T>(path, init, accessToken));
   }
-  return requestJson<T>(path, init, accessToken);
+  if (accessToken && !activeAccessToken) {
+    activeAccessToken = accessToken;
+  }
+  return requestJsonRaw<T>(path, init, accessToken, true, false);
+}
+
+export async function requestMultipartApi<T>(
+  path: string,
+  accessToken: string,
+  formData: FormData,
+  method: 'POST' | 'PATCH' = 'POST',
+): Promise<T> {
+  if (isDemoRepositoryEnabled()) {
+    throw new ApiError('File uploads are only supported when connected to the live backend API.', 400);
+  }
+  if (accessToken && !activeAccessToken) {
+    activeAccessToken = accessToken;
+  }
+  return requestJsonRaw<T>(path, { method, body: formData }, accessToken, true, true);
+}
+
+export async function downloadProtectedFile(
+  path: string,
+  accessToken: string,
+  fallbackFileName: string,
+): Promise<void> {
+  if (isDemoRepositoryEnabled()) {
+    throw new ApiError('Protected file downloads require the live backend API.', 400);
+  }
+  if (accessToken && !activeAccessToken) {
+    activeAccessToken = accessToken;
+  }
+
+  let response = await executeFetch(path, { method: 'GET' }, accessToken, false);
+  if (response.status === 401 && !refreshTerminalFailure && (accessToken || activeAccessToken)) {
+    try {
+      const tokenSent = resolveAccessToken(accessToken);
+      if (tokenSent) {
+        retiredAccessTokens.add(tokenSent);
+      }
+      const refreshed = await refreshLiveSession();
+      response = await executeFetch(path, { method: 'GET' }, refreshed.accessToken, false);
+    } catch (error) {
+      activeAccessToken = null;
+      throw error;
+    }
+  }
+
+  if (!response.ok) {
+    let payload: unknown;
+    try {
+      const txt = await response.text();
+      payload = txt ? JSON.parse(txt) : undefined;
+    } catch {
+      payload = undefined;
+    }
+    const { message, code } = getErrorDetails(payload, response.status);
+    throw new ApiError(message, response.status, code);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fallbackFileName;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+}
+
+export function createIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `dl-order-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
 export { isDemoRepositoryEnabled };

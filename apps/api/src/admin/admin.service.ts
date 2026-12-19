@@ -4,6 +4,19 @@ import { AccessService } from '../common/access.service';
 import { throwApiError } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 
+const SAFE_USER_SELECT = {
+  id: true,
+  email: true,
+  fullName: true,
+  phone: true,
+  role: true,
+  businessId: true,
+  mustChangePassword: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
 @Injectable()
 export class AdminService {
   constructor(
@@ -13,7 +26,7 @@ export class AdminService {
   ) {}
 
   async requireAdmin(req: any) {
-    const user = await this.authService.getUserFromRequest(req);
+    const user = await this.accessService.requireUser(req);
     if (user.role !== 'platform_admin') {
       throw new ForbiddenException('admin_only');
     }
@@ -57,6 +70,10 @@ export class AdminService {
         },
         productionUnits: true,
         retailerBranches: true,
+        users: {
+          select: SAFE_USER_SELECT,
+          orderBy: { createdAt: 'asc' },
+        },
         createdBy: {
           select: { id: true, fullName: true, email: true },
         },
@@ -122,9 +139,25 @@ export class AdminService {
     });
   }
 
+  async listUsers(req: any, filters: { role?: string; status?: string; businessId?: string }) {
+    await this.requireAdmin(req);
+    return this.prisma.user.findMany({
+      where: {
+        ...(filters.role ? { role: filters.role as any } : {}),
+        ...(filters.status ? { status: filters.status as any } : {}),
+        ...(filters.businessId ? { businessId: filters.businessId } : {}),
+      },
+      select: {
+        ...SAFE_USER_SELECT,
+        business: { select: { id: true, displayName: true, type: true, status: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async disableUser(req: any, userId: string) {
     const admin = await this.requireAdmin(req);
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: SAFE_USER_SELECT });
     if (!user) {
       throw new NotFoundException('user_not_found');
     }
@@ -133,50 +166,56 @@ export class AdminService {
       throw new ForbiddenException('admin_cannot_disable');
     }
 
-    await this.prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { status: 'disabled' },
-    });
+      const updated = await tx.user.update({
+        where: { id: userId },
+        data: { status: 'disabled' },
+        select: SAFE_USER_SELECT,
+      });
 
-    await this.accessService.writeAuditLog(this.prisma, {
-      actorUserId: admin.id,
-      businessId: user.businessId,
-      entityType: 'user',
-      entityId: user.id,
-      action: 'user_disabled',
-      metadata: { email: user.email },
-    });
+      await this.accessService.writeAuditLog(tx, {
+        actorUserId: admin.id,
+        businessId: user.businessId,
+        entityType: 'user',
+        entityId: user.id,
+        action: 'user_disabled',
+        metadata: { email: user.email },
+      });
 
-    return updated;
+      return updated;
+    });
   }
 
   async enableUser(req: any, userId: string) {
     const admin = await this.requireAdmin(req);
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: SAFE_USER_SELECT });
     if (!user) {
       throw new NotFoundException('user_not_found');
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { status: 'active' },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: userId },
+        data: { status: 'active' },
+        select: SAFE_USER_SELECT,
+      });
 
-    await this.accessService.writeAuditLog(this.prisma, {
-      actorUserId: admin.id,
-      businessId: user.businessId,
-      entityType: 'user',
-      entityId: user.id,
-      action: 'user_enabled',
-      metadata: { email: user.email },
-    });
+      await this.accessService.writeAuditLog(tx, {
+        actorUserId: admin.id,
+        businessId: user.businessId,
+        entityType: 'user',
+        entityId: user.id,
+        action: 'user_enabled',
+        metadata: { email: user.email },
+      });
 
-    return updated;
+      return updated;
+    });
   }
 
   async getActivity(req: any) {
