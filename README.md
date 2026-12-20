@@ -46,6 +46,15 @@ See [Implementation status](docs/IMPLEMENTATION_STATUS.md) for the exact feature
 - Payment processing, real logistics, and production compliance are intentionally left out of scope for the MVP.
 - More business flows will be added in later implementation phases only after the approved documentation is unchanged.
 
+## Production Security Configuration
+
+When deploying `apps/api` behind HTTPS and a reverse proxy (Nginx, Caddy, ALB, Cloudflare):
+
+- Set `NODE_ENV=production` and use distinct, high-entropy random values (`>= 32` characters) for `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`.
+- Leave `COOKIE_SECURE=true` (automatic when `NODE_ENV=production`) and configure `CORS_ORIGIN` to the exact frontend origin.
+- Set `TRUST_PROXY` to the exact proxy hop count (for example `TRUST_PROXY=1`), a preset (`loopback`, `linklocal`, `uniquelocal`), or trusted proxy IPs/CIDRs so rate limiting (`req.ip`) uses the verified client IP. Never set `TRUST_PROXY=true`.
+- Serve the built frontend (`apps/web/dist`) with `/api/*` reverse-proxied same-origin to `apps/api` on `PORT`.
+
 ## Development demo accounts
 
 Development/demo mode is enabled automatically for Vite development builds. It does not run in production builds.

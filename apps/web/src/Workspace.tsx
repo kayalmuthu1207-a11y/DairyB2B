@@ -1,5 +1,47 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AdminWorkspacePanel } from './components/AdminPanels';
+import { AuthSplitShell, PasswordVisibilityToggle } from './components/AuthShell';
+import {
+  LiveManufacturerCreditPanel,
+  LiveManufacturerInventoryPanel,
+  LiveManufacturerOrdersPanel,
+  LiveManufacturerOverviewPanel,
+  LiveManufacturerProductsPanel,
+} from './components/LiveManufacturerPanels';
+import {
+  LiveRetailerBrowsePanel,
+  LiveRetailerCartPanel,
+  LiveRetailerCreditPanel,
+  LiveRetailerOrdersPanel,
+  LiveRetailerOverviewPanel,
+  LiveRetailerSuppliersPanel,
+} from './components/LiveRetailerPanels';
+import {
+  ManufacturerInventoryPanel,
+  ManufacturerLocationsPanel,
+  ManufacturerOrdersPanel,
+  ManufacturerOverviewPanel,
+  ManufacturerProductsPanel,
+  ManufacturerProfilePanel,
+} from './components/ManufacturerPanels';
+import {
+  RetailerBranchesPanel,
+  RetailerBrowsePanel,
+  RetailerCartPanel,
+  RetailerOrdersPanel,
+  RetailerOverviewPanel,
+  RetailerProfilePanel,
+  RetailerSavedSuppliersPanel,
+} from './components/RetailerPanels';
+import {
+  LiveComplaintsPanel,
+  LiveCompliancePanel,
+  LiveNotificationsPanel,
+  LiveTeamStaffPanel,
+} from './components/SharedWorkspacePanels';
+import { StaffPermissionNotice } from './components/StaffAccessUI';
+import { liveApi } from './lib/marketplace-api';
 import {
   ApiError,
   type AppRole,
@@ -26,6 +68,11 @@ type WorkspaceSection =
   | 'Track Delivery'
   | 'Saved Suppliers'
   | 'Branches'
+  | 'Credit'
+  | 'Complaints'
+  | 'Compliance'
+  | 'Team & Staff'
+  | 'Notifications'
   | 'Business Profile';
 
 type Address = {
@@ -61,47 +108,6 @@ type BusinessLocation = {
   contactPhone: string;
 };
 
-type ProductCategory = {
-  id: string;
-  name: string;
-  slug: string;
-  tracksBatches: boolean;
-  tracksExpiry: boolean;
-};
-
-type DemoProduct = {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  status: 'draft' | 'published';
-  sku: string;
-  unit: string;
-  moq: number;
-  tiers: Array<{ minimumQuantity: number; unitPricePaise: number }>;
-  batches: Array<{ id: string; lot: string; expiryDate: string; onHand: number; reserved: number }>;
-};
-
-type DemoOrder = {
-  id: string;
-  orderNumber: string;
-  manufacturerName: string;
-  retailerName: string;
-  branchName: string;
-  items: Array<{ productName: string; sku: string; quantity: number; unitPricePaise: number; lineTotalPaise: number }>;
-  subtotalPaise: number;
-  deliveryChargePaise: number;
-  totalPaise: number;
-  status: string;
-  paymentMethod: string;
-  paymentStatus: string;
-  deliveryStatus: string;
-  deliveryMode: string;
-  trackingReference: string | null;
-  productionUnitName: string | null;
-  history: Array<{ status: string; label: string; at: string }>;
-};
-
 type Feedback = { type: 'error' | 'success'; message: string };
 
 function workspaceForRole(role: AppRole): string | null {
@@ -128,33 +134,72 @@ export function WorkspaceChoicePage() {
     <div className="portal-page">
       <PortalHeader />
       <main className="portal-main">
-        <p className="eyebrow eyebrow-dark">DairyLink workspace</p>
-        <h1>Choose your workspace</h1>
-        <p className="portal-lead">Sign in with your DairyLink account to open the workspace assigned to your role.</p>
+        <div className="portal-hero-banner">
+          <div>
+            <p className="eyebrow eyebrow-dark">DairyLink workspace</p>
+            <h1>Choose your workspace</h1>
+            <p className="portal-lead">Sign in with your DairyLink account to open the workspace assigned to your role.</p>
+          </div>
+          <div className="portal-hero-actions">
+            <a className="button button-primary" href="/login">Sign in</a>
+            <a className="button button-secondary" href="/join">Create account</a>
+          </div>
+        </div>
+
         <div className="workspace-choice-grid">
           <WorkspaceChoice
             title="Manufacturer"
-            description="Manage your business profile and production locations. Product, stock, and order tools will appear when their API is available."
+            description="Manage production units, dairy product catalogues, FEFO batch inventory, wholesale orders, dispatch, credit lines, and compliance."
             href="/manufacturer"
             action="Manufacturer workspace"
+            badge="Active workspace"
+            icon={
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+                <path d="M3 16.5V9l4.5 2.5V9L12 11.5V4.5h5v12H3Z" strokeLinejoin="round" />
+                <path d="M14.5 8h.01M14.5 11h.01" strokeLinecap="round" />
+              </svg>
+            }
           />
           <WorkspaceChoice
             title="Retailer"
-            description="Manage your business profile and branches. Browse, cart, and order tools require the product and order APIs."
+            description="Discover verified dairy suppliers, compare wholesale tiers, manage branch carts and checkout, track deliveries, and file complaints."
             href="/retailer"
             action="Retailer portal"
+            badge="Active workspace"
+            icon={
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+                <path d="M3 8.5h14l-1.2-4.5H4.2L3 8.5Z" strokeLinejoin="round" />
+                <path d="M4.5 8.5V16h11V8.5M8.5 16v-4h3v4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            }
           />
           <WorkspaceChoice
             title="Delivery partner"
             description="Delivery partner accounts and assigned delivery records are not supported by the current backend."
             href="/delivery"
             action="View delivery availability"
+            badge="Planned module"
+            muted
+            icon={
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+                <path d="M2.5 5.5h9v8h-9v-8Zm9 3h3.2l2.3 2.5v2.5h-5.5v-5Z" strokeLinejoin="round" />
+                <circle cx="6" cy="14.5" r="1.5" />
+                <circle cx="14.5" cy="14.5" r="1.5" />
+              </svg>
+            }
           />
           <WorkspaceChoice
             title="Administrator"
             description="Review business registrations and manage product category configuration."
             href="/admin"
             action="Admin workspace"
+            badge="Platform governance"
+            icon={
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+                <path d="M10 2.5 16 5v4.5c0 4-2.5 6.8-6 8-3.5-1.2-6-4-6-8V5l6-2.5Z" strokeLinejoin="round" />
+                <path d="m7.5 10 1.8 1.8 3.4-3.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            }
           />
         </div>
         <p className="portal-footer">New to DairyLink? <a href="/join">Create an account</a></p>
@@ -163,19 +208,41 @@ export function WorkspaceChoicePage() {
   );
 }
 
-function WorkspaceChoice({ title, description, href, action }: { title: string; description: string; href: string; action: string }) {
+function WorkspaceChoice({
+  title,
+  description,
+  href,
+  action,
+  badge,
+  icon,
+  muted = false,
+}: {
+  title: string;
+  description: string;
+  href: string;
+  action: string;
+  badge: string;
+  icon: ReactNode;
+  muted?: boolean;
+}) {
   return (
-    <article className="workspace-choice-card">
-      <span className="workspace-choice-mark" aria-hidden="true">{title.charAt(0)}</span>
+    <article className={`workspace-choice-card ${muted ? 'workspace-choice-card-muted' : ''}`}>
+      <div className="workspace-choice-top">
+        <span className="workspace-choice-mark" aria-hidden="true">{icon}</span>
+        <span className={`dl-badge ${muted ? 'dl-badge-neutral' : 'dl-badge-approved'}`}>{badge}</span>
+      </div>
       <h2>{title}</h2>
       <p>{description}</p>
-      <a className="button button-secondary" href={href}>{action}</a>
+      <a className="button button-secondary" href={href}>
+        {action} <span aria-hidden="true">→</span>
+      </a>
     </article>
   );
 }
 
 export function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -208,40 +275,56 @@ export function LoginPage() {
   }
 
   return (
-    <div className="portal-page">
-      <PortalHeader />
-      <main className="portal-main login-main">
-        <p className="eyebrow eyebrow-dark">Welcome back</p>
-        <h1>Sign in to DairyLink</h1>
-        <p className="portal-lead">Use your registered business account. Your role determines which workspace opens.</p>
-        {isDemoRepositoryEnabled() && (
-          <details className="demo-credentials">
-            <summary>Development demo accounts</summary>
-            <p>Manufacturer owner: <strong>manufacturer.owner@dairylink.demo</strong></p>
-            <p>Manufacturer staff: <strong>manufacturer.staff@dairylink.demo</strong></p>
-            <p>Retailer owner: <strong>retailer.owner@dairylink.demo</strong></p>
-            <p>Retailer staff: <strong>retailer.staff@dairylink.demo</strong></p>
-            <p>Administrator: <strong>admin@dairylink.demo</strong></p>
-            <p>Password for every account: <strong>DemoPass123!</strong></p>
-          </details>
-        )}
-        <form className="portal-form" onSubmit={handleSubmit}>
-          <label className="form-field">
-            <span>Email</span>
-            <input name="email" type="email" autoComplete="username" required />
-          </label>
-          <label className="form-field">
-            <span>Password</span>
-            <input name="password" type="password" autoComplete="current-password" required />
-          </label>
-          {feedback && <p className={`form-feedback ${feedback.type}`} role="alert">{feedback.message}</p>}
-          <button type="submit" className="button button-primary button-large registration-submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
-        <p className="portal-footer">Need an account? <a href="/join">Join DairyLink</a></p>
-      </main>
-    </div>
+    <AuthSplitShell
+      eyebrow="Welcome back"
+      title="Sign in to DairyLink"
+      subtitle="Use your registered business account. Your role determines which workspace opens."
+      asideEyebrow="Enterprise Access"
+      asideTitle="Your dairy supply workspace, ready when you are."
+      asideDescription="Sign in once and DairyLink routes your session directly to your Manufacturer, Retailer, or Platform Admin workspace."
+      headerAction={{ href: '/join', label: 'Create account' }}
+      footer={
+        <p className="portal-footer">
+          Need an account? <a href="/join">Join DairyLink</a> · <a href="/workspace">Browse workspaces</a>
+        </p>
+      }
+    >
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <label className="form-field">
+          <span>Email</span>
+          <input name="email" type="email" autoComplete="username" placeholder="name@company.com" required />
+        </label>
+        <label className="form-field">
+          <span>Password</span>
+          <div className="password-input-wrap">
+            <input name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required />
+            <PasswordVisibilityToggle
+              visible={showPassword}
+              onToggle={() => setShowPassword((prev) => !prev)}
+              label="password"
+            />
+          </div>
+        </label>
+        {feedback && <p className={`form-feedback ${feedback.type}`} role="alert">{feedback.message}</p>}
+        <button type="submit" className="button button-primary button-large registration-submit" disabled={isSubmitting}>
+          {isSubmitting ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+
+      {isDemoRepositoryEnabled() && (
+        <details className="demo-credentials">
+          <summary>Development demo accounts</summary>
+          <div className="demo-credentials-grid">
+            <p><span>Manufacturer owner</span><strong>manufacturer.owner@dairylink.demo</strong></p>
+            <p><span>Manufacturer staff</span><strong>manufacturer.staff@dairylink.demo</strong></p>
+            <p><span>Retailer owner</span><strong>retailer.owner@dairylink.demo</strong></p>
+            <p><span>Retailer staff</span><strong>retailer.staff@dairylink.demo</strong></p>
+            <p><span>Administrator</span><strong>admin@dairylink.demo</strong></p>
+            <p className="demo-password-note">Password for every account: <strong>DemoPass123!</strong></p>
+          </div>
+        </details>
+      )}
+    </AuthSplitShell>
   );
 }
 
@@ -250,7 +333,9 @@ export function RoleWorkspacePage({ type }: { type: WorkspaceType }) {
     queryKey: ['auth', 'session'],
     queryFn: restoreSession,
     retry: false,
-    staleTime: 0,
+    staleTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   if (sessionQuery.isLoading) {
@@ -290,33 +375,83 @@ export function DeliveryPartnerPage() {
     <div className="portal-page">
       <PortalHeader />
       <main className="portal-main">
-        <p className="eyebrow eyebrow-dark">Delivery partner</p>
-        <h1>Delivery workspace</h1>
-        <section className="dependency-panel">
-          <span className="dependency-label">Not available yet</span>
+        <div className="portal-hero-banner">
+          <div>
+            <p className="eyebrow eyebrow-dark">Delivery partner</p>
+            <h1>Delivery workspace</h1>
+            <p className="portal-lead">
+              Dedicated delivery-partner accounts and dispatch assignment workflows are planned for a future backend phase.
+            </p>
+          </div>
+          <div className="portal-hero-actions">
+            <a className="button button-primary" href="/workspace">Back to workspaces</a>
+            <a className="button button-secondary" href="/login">Sign in</a>
+          </div>
+        </div>
+
+        <section className="dependency-panel delivery-status-panel">
+          <div className="delivery-status-head">
+            <span className="dependency-label">Not available yet</span>
+            <span className="dl-badge dl-badge-pending">Backend dependency</span>
+          </div>
           <h2>Delivery operations are not connected</h2>
           <p>
             The current backend has no delivery-partner account role, delivery assignment model, or delivery status API.
             No route, assignment, or live tracking data is being shown or simulated.
           </p>
-          <p>Required backend support includes a delivery partner role, assigned delivery records, pickup and delivery transitions, and failed-delivery reasons.</p>
-          <a className="button button-secondary" href="/workspace">Back to workspaces</a>
+          <p>
+            Today, manufacturer-managed delivery charges and tracking references are recorded directly on manufacturer and retailer orders.
+          </p>
         </section>
+
+        <section className="delivery-scope-section" aria-labelledby="delivery-scope-heading">
+          <div className="delivery-scope-header">
+            <p className="eyebrow eyebrow-dark">Required backend scope</p>
+            <h2 id="delivery-scope-heading">How delivery partner operations will connect</h2>
+          </div>
+
+          <div className="delivery-scope-grid">
+            <article className="delivery-scope-card">
+              <span className="step-number">01</span>
+              <h3>Partner role &amp; onboarding</h3>
+              <p>Support for a dedicated delivery-partner account role alongside manufacturer and retailer workspaces.</p>
+            </article>
+            <article className="delivery-scope-card">
+              <span className="step-number">02</span>
+              <h3>Assigned delivery records</h3>
+              <p>Structured assignment records linking dispatched wholesale orders to verified delivery partners.</p>
+            </article>
+            <article className="delivery-scope-card">
+              <span className="step-number">03</span>
+              <h3>Pickup &amp; status transitions</h3>
+              <p>Audited pickup, in-transit, delivered, and failed-delivery reason transitions visible to buyers and suppliers.</p>
+            </article>
+          </div>
+        </section>
+
+        <div className="delivery-cta-bar">
+          <div>
+            <strong>Operating as a manufacturer or retailer?</strong>
+            <span>Use your assigned business workspace or create an organization account.</span>
+          </div>
+          <div className="mfg-quick-actions">
+            <a className="button button-primary" href="/join">Create an account</a>
+            <a className="button button-secondary" href="/">Back to home</a>
+          </div>
+        </div>
       </main>
     </div>
   );
 }
-
-type AdminBusiness = Business & {
-  createdBy?: { id: string; fullName: string; email: string };
-  reviewedBy?: { id: string; fullName: string; email: string } | null;
-};
 
 export function AdminWorkspacePage() {
   const sessionQuery = useQuery({
     queryKey: ['auth', 'session'],
     queryFn: restoreSession,
     retry: false,
+    staleTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   if (sessionQuery.isLoading) {
@@ -345,156 +480,38 @@ export function AdminWorkspacePage() {
     );
   }
 
-  return <AdminWorkspace session={sessionQuery.data} />;
-}
-
-function AdminWorkspace({ session }: { session: AuthSession }) {
-  const queryClient = useQueryClient();
-  const [statusFilter, setStatusFilter] = useState('');
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [isSigningOut, setIsSigningOut] = useState(false);
-
-  const businessesQuery = useQuery({
-    queryKey: ['admin-businesses', statusFilter],
-    queryFn: () => requestApi<AdminBusiness[]>(
-      `/admin/businesses${statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : ''}`,
-      session.accessToken,
-    ),
-  });
-
-  const categoriesQuery = useQuery({
-    queryKey: ['admin-categories'],
-    queryFn: () => requestApi<ProductCategory[]>('/admin/categories', session.accessToken),
-  });
-
-  async function updateBusinessStatus(business: AdminBusiness, action: 'approve' | 'reject' | 'suspend' | 'reactivate') {
-    setFeedback(null);
-    try {
-      await requestApi<AdminBusiness>(`/admin/businesses/${business.id}/${action}`, session.accessToken, {
-        method: 'POST',
-        body: JSON.stringify({ reviewNote: action === 'approve' || action === 'reactivate' ? 'Reviewed by the platform administrator.' : `Business ${action}d after review.` }),
-      });
-      setFeedback({ type: 'success', message: `${business.displayName} was ${action === 'reactivate' ? 'reactivated' : `${action}d`}.` });
-      await queryClient.invalidateQueries({ queryKey: ['admin-businesses'] });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    }
-  }
-
-  async function handleSignOut() {
-    setIsSigningOut(true);
-    try {
-      await signOut();
-      queryClient.clear();
-      window.location.assign('/');
-    } finally {
-      setIsSigningOut(false);
-    }
-  }
-
-  return (
-    <div className="workspace-shell">
-      <aside className="workspace-sidebar">
-        <a className="brand-block" href="/" aria-label="DairyLink home">
-          <img className="brand-logo" src="/assets/dairylink-logo.svg" alt="" />
-          <span className="workspace-brand-copy"><small>Platform administration</small><strong>DairyLink</strong></span>
-        </a>
-        <nav className="workspace-nav" aria-label="Administrator navigation">
-          <button type="button" className="workspace-nav-item active"><span className="workspace-nav-indicator" />Business reviews</button>
-          <button type="button" className="workspace-nav-item" onClick={() => document.getElementById('admin-categories')?.scrollIntoView()}><span className="workspace-nav-indicator" />Categories</button>
-        </nav>
-        <div className="workspace-user">
-          <strong>{session.user.fullName}</strong>
-          <span>{session.user.email}</span>
-          <button type="button" className="text-button" onClick={handleSignOut} disabled={isSigningOut}>
-            {isSigningOut ? 'Signing out…' : 'Sign out'}
-          </button>
-        </div>
-      </aside>
-
-      <main className="workspace-main">
-        <header className="workspace-topbar">
-          <div>
-            <p className="eyebrow">Platform administration</p>
-            <h1>Business verification</h1>
-            <p>Review marketplace registrations and maintain dairy categories.</p>
-          </div>
-          <label className="admin-filter">
-            <span>Status</span>
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-              <option value="">All businesses</option>
-              <option value="pending_review">Pending review</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="suspended">Suspended</option>
-            </select>
-          </label>
-        </header>
-
-        <div className="workspace-content">
-          {feedback && <p className={`form-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>{feedback.message}</p>}
-          <section className="workspace-card">
-            <div className="workspace-card-heading">
-              <div><p className="eyebrow eyebrow-dark">Business queue</p><h2>Registered organizations</h2></div>
-              <span className="record-count">{businessesQuery.data?.length ?? 0}</span>
-            </div>
-            {businessesQuery.isLoading && <LoadingPanel />}
-            {businessesQuery.isError && <ErrorPanel message={getErrorText(businessesQuery.error)} />}
-            {!businessesQuery.isLoading && !businessesQuery.isError && businessesQuery.data?.length === 0 && <p className="empty-state">No businesses match this filter.</p>}
-            {businessesQuery.data?.map((business) => (
-              <article className="admin-business-row" key={business.id}>
-                <div>
-                  <strong>{business.displayName}</strong>
-                  <span>{business.legalName} · {business.type} · {business.registeredAddress.city}, {business.registeredAddress.state}</span>
-                </div>
-                <span className={`business-status status-${business.status}`}>{formatStatus(business.status)}</span>
-                <div className="admin-actions">
-                  {(business.status === 'pending_review' || business.status === 'rejected') && (
-                    <button type="button" className="button button-primary" onClick={() => updateBusinessStatus(business, 'approve')}>Approve</button>
-                  )}
-                  {business.status === 'pending_review' && (
-                    <button type="button" className="button button-secondary" onClick={() => updateBusinessStatus(business, 'reject')}>Reject</button>
-                  )}
-                  {business.status === 'approved' && (
-                    <button type="button" className="button button-secondary" onClick={() => updateBusinessStatus(business, 'suspend')}>Suspend</button>
-                  )}
-                  {business.status === 'suspended' && (
-                    <button type="button" className="button button-primary" onClick={() => updateBusinessStatus(business, 'reactivate')}>Reactivate</button>
-                  )}
-                </div>
-              </article>
-            ))}
-          </section>
-
-          <section className="workspace-card" id="admin-categories">
-            <div className="workspace-card-heading">
-              <div><p className="eyebrow eyebrow-dark">Catalogue configuration</p><h2>Dairy categories</h2></div>
-              <span className="record-count">{categoriesQuery.data?.length ?? 0}</span>
-            </div>
-            {categoriesQuery.isLoading && <LoadingPanel />}
-            {categoriesQuery.isError && <ErrorPanel message={getErrorText(categoriesQuery.error)} />}
-            {categoriesQuery.data?.map((category) => (
-              <div className="admin-category-row" key={category.id}>
-                <strong>{category.name}</strong>
-                <span>{category.tracksBatches ? 'Batches tracked' : 'No batch tracking'} · {category.tracksExpiry ? 'Expiry tracked' : 'No expiry tracking'}</span>
-              </div>
-            ))}
-          </section>
-        </div>
-      </main>
-    </div>
-  );
+  return <AdminWorkspacePanel session={sessionQuery.data} />;
 }
 
 function AccessMessage({ title, message, actionHref, actionLabel }: { title: string; message: string; actionHref?: string; actionLabel?: string }) {
+  const isChecking = !actionHref;
+  const isRestricted = Boolean(actionHref && !actionHref.startsWith('/login'));
   return (
     <div className="portal-page">
       <PortalHeader />
-      <main className="portal-main">
-        <section className="dependency-panel">
+      <main className="portal-main access-main">
+        <section className="access-card" role={isChecking ? 'status' : 'region'} aria-live="polite">
+          <div className="access-card-top">
+            <div className={`access-icon ${isChecking ? 'access-icon-loading' : 'access-icon-alert'}`} aria-hidden="true">
+              {isChecking ? (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <circle cx="12" cy="12" r="8.5" strokeOpacity="0.25" />
+                  <path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" strokeLinecap="round" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <rect x="5" y="11" width="14" height="9" rx="2.5" />
+                  <path d="M8 11V7.5a4 4 0 1 1 8 0V11" strokeLinecap="round" />
+                </svg>
+              )}
+            </div>
+            <span className={`dl-badge ${isChecking ? 'dl-badge-neutral' : isRestricted ? 'dl-badge-rejected' : 'dl-badge-pending'}`}>
+              {isChecking ? 'Verifying session' : isRestricted ? 'Access restricted' : 'Sign in required'}
+            </span>
+          </div>
           <p className="eyebrow eyebrow-dark">DairyLink workspace</p>
           <h1>{title}</h1>
-          <p>{message}</p>
+          <p className="access-message-copy">{message}</p>
           <div className="workspace-message-actions">
             {actionHref && actionLabel && <a className="button button-primary" href={actionHref}>{actionLabel}</a>}
             <a className="button button-secondary" href="/">Back to home</a>
@@ -514,7 +531,8 @@ function PortalHeader() {
           <span className="brand-tag">DairyLink</span>
         </a>
         <div className="nav-actions">
-          <a className="button button-secondary" href="/">Home</a>
+          <a className="button button-ghost button-sm" href="/workspace">Workspaces</a>
+          <a className="button button-secondary button-sm" href="/">Home</a>
         </div>
       </div>
     </header>
@@ -525,12 +543,52 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
   const queryClient = useQueryClient();
   const user = session.user;
   const isOwner = user.role === 'manufacturer_owner' || user.role === 'retailer_owner';
-  const sections: WorkspaceSection[] = type === 'manufacturer'
-    ? ['Overview', 'Products', 'Inventory', 'Orders', 'Dispatch', 'Deliveries', 'Production units', 'Business Profile']
-    : ['Overview', 'Browse Products', 'My Cart', 'My Orders', 'Track Delivery', 'Saved Suppliers', 'Branches', 'Business Profile'];
+  const demoMode = isDemoRepositoryEnabled();
+  const sections: WorkspaceSection[] = demoMode
+    ? type === 'manufacturer'
+      ? ['Overview', 'Products', 'Inventory', 'Orders', 'Dispatch', 'Deliveries', 'Production units', 'Business Profile']
+      : ['Overview', 'Browse Products', 'My Cart', 'My Orders', 'Track Delivery', 'Saved Suppliers', 'Branches', 'Business Profile']
+    : type === 'manufacturer'
+      ? [
+          'Overview',
+          'Products',
+          'Inventory',
+          'Orders',
+          'Dispatch',
+          'Deliveries',
+          'Production units',
+          ...(isOwner ? (['Credit', 'Team & Staff'] as WorkspaceSection[]) : []),
+          'Complaints',
+          'Compliance',
+          'Notifications',
+          'Business Profile',
+        ]
+      : [
+          'Overview',
+          'Browse Products',
+          'Saved Suppliers',
+          'My Cart',
+          'My Orders',
+          'Track Delivery',
+          'Branches',
+          ...(isOwner ? (['Credit', 'Team & Staff'] as WorkspaceSection[]) : []),
+          'Complaints',
+          'Compliance',
+          'Notifications',
+          'Business Profile',
+        ];
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('Overview');
+  const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const [recentOrderNotice, setRecentOrderNotice] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
+
+  function navigateSection(nextSection: WorkspaceSection) {
+    if (nextSection !== 'My Orders') {
+      setRecentOrderNotice(null);
+    }
+    setActiveSection(nextSection);
+  }
 
   const businessQuery = useQuery({
     queryKey: ['business', user.businessId],
@@ -547,10 +605,10 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
     retry: false,
   });
 
-  const categoriesQuery = useQuery({
-    queryKey: ['product-categories'],
-    queryFn: () => requestApi<ProductCategory[]>('/categories', session.accessToken),
-    enabled: type === 'retailer' && activeSection === 'Browse Products',
+  const unreadNotificationsQuery = useQuery({
+    queryKey: ['live-notifications-unread'],
+    queryFn: () => liveApi.getUnreadNotificationCount(session.accessToken),
+    enabled: !demoMode,
     retry: false,
   });
 
@@ -573,12 +631,59 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
 
   const business = businessQuery.data;
   const locationCount = locationsQuery.data?.length;
+  const locations = locationsQuery.data ?? [];
 
   const content = (() => {
     if (activeSection === 'Overview') {
+      if (!demoMode) {
+        return type === 'manufacturer' ? (
+          <LiveManufacturerOverviewPanel
+            session={session}
+            business={business}
+            businessLoading={businessQuery.isLoading && Boolean(user.businessId)}
+            needsBusinessSetup={!user.businessId}
+            businessError={businessQuery.isError ? getErrorText(businessQuery.error) : undefined}
+            locationCount={locationCount}
+            locationsLoading={locationsQuery.isLoading && Boolean(user.businessId)}
+            locationsError={locationsQuery.isError ? getErrorText(locationsQuery.error) : undefined}
+            onOpenProfile={() => setActiveSection('Business Profile')}
+            onNavigate={(section) => setActiveSection(section as WorkspaceSection)}
+          />
+        ) : (
+          <LiveRetailerOverviewPanel
+            session={session}
+            business={business}
+            businessLoading={businessQuery.isLoading && Boolean(user.businessId)}
+            needsBusinessSetup={!user.businessId}
+            businessError={businessQuery.isError ? getErrorText(businessQuery.error) : undefined}
+            locationCount={locationCount}
+            locationsLoading={locationsQuery.isLoading && Boolean(user.businessId)}
+            locationsError={locationsQuery.isError ? getErrorText(locationsQuery.error) : undefined}
+            branches={locations}
+            onOpenProfile={() => navigateSection('Business Profile')}
+            onNavigate={(section) => navigateSection(section as WorkspaceSection)}
+          />
+        );
+      }
+      if (type === 'manufacturer') {
+        return (
+          <ManufacturerOverviewPanel
+            session={session}
+            business={business}
+            businessLoading={businessQuery.isLoading && Boolean(user.businessId)}
+            needsBusinessSetup={!user.businessId}
+            businessError={businessQuery.isError ? getErrorText(businessQuery.error) : undefined}
+            locationCount={locationCount}
+            locationsLoading={locationsQuery.isLoading && Boolean(user.businessId)}
+            locationsError={locationsQuery.isError ? getErrorText(locationsQuery.error) : undefined}
+            onOpenProfile={() => setActiveSection('Business Profile')}
+            onNavigateSection={(section) => setActiveSection(section)}
+          />
+        );
+      }
       return (
-        <OverviewPanel
-          type={type}
+        <RetailerOverviewPanel
+          session={session}
           business={business}
           businessLoading={businessQuery.isLoading && Boolean(user.businessId)}
           needsBusinessSetup={!user.businessId}
@@ -587,41 +692,71 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
           locationsLoading={locationsQuery.isLoading && Boolean(user.businessId)}
           locationsError={locationsQuery.isError ? getErrorText(locationsQuery.error) : undefined}
           onOpenProfile={() => setActiveSection('Business Profile')}
+          onNavigateSection={(section) => setActiveSection(section)}
         />
       );
     }
 
     if (activeSection === 'Business Profile') {
       if (!user.businessId && isOwner) {
-        return (
-          <BusinessProfilePanel
-            session={session}
-            type={type}
-            onSaved={() => window.location.reload()}
-          />
+        return type === 'manufacturer' ? (
+          <ManufacturerProfilePanel session={session} onSaved={() => window.location.reload()} />
+        ) : (
+          <RetailerProfilePanel session={session} onSaved={() => window.location.reload()} />
         );
       }
       if (!user.businessId) {
-        return <FeatureMessage title="Business profile is not linked" message="Ask your business owner to finish setup before using this workspace." />;
+        return (
+          <div className="workspace-content">
+            <StaffPermissionNotice
+              title="Business profile is not linked"
+              message="Ask your business owner to finish setup before using this workspace."
+              actionLabel="Back to Overview"
+              onAction={() => setActiveSection('Overview')}
+            />
+          </div>
+        );
       }
       if (businessQuery.isLoading) return <LoadingPanel />;
       if (businessQuery.isError || !business) return <ErrorPanel message={getErrorText(businessQuery.error)} />;
-      return (
-        <BusinessProfilePanel
-          session={session}
-          type={type}
-          business={business}
-          onSaved={() => window.location.reload()}
-        />
+      return type === 'manufacturer' ? (
+        <ManufacturerProfilePanel session={session} business={business} onSaved={() => window.location.reload()} />
+      ) : (
+        <RetailerProfilePanel session={session} business={business} onSaved={() => window.location.reload()} />
       );
     }
 
     if (activeSection === 'Production units' || activeSection === 'Branches') {
-      if (!user.businessId) return <FeatureMessage title="Complete your business profile first" message="Your locations can be managed after your business profile is created." />;
+      if (!user.businessId) {
+        return (
+          <div className="workspace-content">
+            <StaffPermissionNotice
+              title="Complete your business profile first"
+              message={
+                isOwner
+                  ? 'Your locations can be managed after your business profile is created.'
+                  : 'Ask your business owner to complete organization setup before viewing locations.'
+              }
+              actionLabel={isOwner ? 'Open Business Profile' : 'Back to Overview'}
+              onAction={() => setActiveSection(isOwner ? 'Business Profile' : 'Overview')}
+            />
+          </div>
+        );
+      }
+      if (type === 'manufacturer') {
+        return (
+          <ManufacturerLocationsPanel
+            session={session}
+            locations={locationsQuery.data}
+            isLoading={locationsQuery.isLoading}
+            error={locationsQuery.isError ? getErrorText(locationsQuery.error) : undefined}
+            onCreated={() => queryClient.invalidateQueries({ queryKey: ['workspace-locations', type, user.businessId] })}
+          />
+        );
+      }
       return (
-        <LocationPanel
+        <RetailerBranchesPanel
           session={session}
-          type={type}
           locations={locationsQuery.data}
           isLoading={locationsQuery.isLoading}
           error={locationsQuery.isError ? getErrorText(locationsQuery.error) : undefined}
@@ -630,61 +765,240 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
       );
     }
 
-    if (type === 'retailer' && activeSection === 'Browse Products') {
-      if (isDemoRepositoryEnabled()) {
-        return <DemoRetailerCatalogue session={session} />;
+    if (!demoMode) {
+      if (activeSection === 'Compliance') return <LiveCompliancePanel session={session} />;
+      if (activeSection === 'Team & Staff') {
+        return <LiveTeamStaffPanel session={session} workspaceType={type} locations={locations} />;
       }
-      return <RetailerCatalogue categories={categoriesQuery.data} isLoading={categoriesQuery.isLoading} error={categoriesQuery.isError ? getErrorText(categoriesQuery.error) : undefined} />;
+      if (activeSection === 'Complaints') return <LiveComplaintsPanel session={session} />;
+      if (activeSection === 'Notifications') return <LiveNotificationsPanel session={session} />;
+
+      if (type === 'manufacturer') {
+        if (!user.businessId) {
+          return (
+            <StaffPermissionNotice
+              title="Complete your business profile first"
+              message={
+                isOwner
+                  ? 'Create your business profile to unlock products, inventory, and orders.'
+                  : 'Ask your business owner to complete organization setup.'
+              }
+              actionLabel={isOwner ? 'Open Business Profile' : 'Back to Overview'}
+              onAction={() => setActiveSection(isOwner ? 'Business Profile' : 'Overview')}
+            />
+          );
+        }
+        if (activeSection === 'Products') return <LiveManufacturerProductsPanel session={session} units={locations} />;
+        if (activeSection === 'Inventory') return <LiveManufacturerInventoryPanel session={session} units={locations} />;
+        if (['Orders', 'Dispatch', 'Deliveries'].includes(activeSection)) {
+          return (
+            <LiveManufacturerOrdersPanel
+              session={session}
+              section={activeSection}
+              units={locations}
+              currentExpiryLeadDays={business?.expiryAlertLeadDays ?? null}
+            />
+          );
+        }
+        if (activeSection === 'Credit') return <LiveManufacturerCreditPanel session={session} businessStatus={business?.status} />;
+      }
+
+      if (type === 'retailer') {
+        if (!user.businessId) {
+          return (
+            <StaffPermissionNotice
+              title="Complete your business profile first"
+              message={
+                isOwner
+                  ? 'Create your business profile to browse suppliers and place wholesale orders.'
+                  : 'Ask your business owner to complete organization setup.'
+              }
+              actionLabel={isOwner ? 'Open Business Profile' : 'Back to Overview'}
+              onAction={() => navigateSection(isOwner ? 'Business Profile' : 'Overview')}
+            />
+          );
+        }
+        if (activeSection === 'Credit') return <LiveRetailerCreditPanel session={session} />;
+        if (activeSection === 'My Orders') {
+          return (
+            <LiveRetailerOrdersPanel
+              key="orders"
+              session={session}
+              mode="orders"
+              recentOrderNotice={recentOrderNotice}
+              onDismissOrderNotice={() => setRecentOrderNotice(null)}
+            />
+          );
+        }
+        if (activeSection === 'Track Delivery') return <LiveRetailerOrdersPanel key="tracking" session={session} mode="tracking" />;
+
+        if (['Browse Products', 'Saved Suppliers', 'My Cart'].includes(activeSection)) {
+          if (businessQuery.isLoading) return <LoadingPanel />;
+          if (businessQuery.isError || !business) {
+            return <ErrorPanel message={getErrorText(businessQuery.error)} />;
+          }
+          if (business.status !== 'approved') {
+            const approvalDetail =
+              business.status === 'rejected'
+                ? 'Your retailer business verification was rejected. Update your Business Profile and Compliance records so a platform administrator can re-review your account.'
+                : business.status === 'suspended'
+                  ? 'Your retailer business is currently suspended. Marketplace discovery and cart checkout are restricted until reactivated by a platform administrator.'
+                  : 'Your retailer business is currently pending administrator approval. Marketplace discovery, supplier browsing, and cart checkout unlock once your profile and compliance records are approved.';
+            return (
+              <div className="workspace-content">
+                <section className="workspace-card">
+                  <div className="workspace-card-heading">
+                    <div>
+                      <p className="eyebrow eyebrow-dark">Marketplace access</p>
+                      <h2>{activeSection} requires business approval</h2>
+                    </div>
+                    <span className={`business-status status-${business.status}`}>
+                      {formatStatus(business.status)}
+                    </span>
+                  </div>
+                  <div className={business.status === 'pending_review' ? 'review-notice' : 'form-feedback error'}>
+                    {approvalDetail}
+                  </div>
+                  <div className="mfg-quick-actions mfg-spaced-notice">
+                    <button type="button" className="button button-primary" onClick={() => navigateSection('Compliance')}>
+                      Open Compliance
+                    </button>
+                    <button type="button" className="button button-secondary" onClick={() => navigateSection('Business Profile')}>
+                      {isOwner ? 'Review Business Profile' : 'View Business Profile'}
+                    </button>
+                    <button type="button" className="button button-ghost" onClick={() => navigateSection('Overview')}>
+                      Back to Overview
+                    </button>
+                  </div>
+                </section>
+              </div>
+            );
+          }
+        }
+
+        const isRetailerApproved = business?.status === 'approved';
+        if (activeSection === 'Browse Products') {
+          return (
+            <LiveRetailerBrowsePanel
+              session={session}
+              isApproved={isRetailerApproved}
+              initialManufacturerId={selectedSupplierId}
+              onOpenCart={() => navigateSection('My Cart')}
+            />
+          );
+        }
+        if (activeSection === 'Saved Suppliers') {
+          return (
+            <LiveRetailerSuppliersPanel
+              session={session}
+              isApproved={isRetailerApproved}
+              onBrowseSupplier={(id) => {
+                setSelectedSupplierId(id);
+                navigateSection('Browse Products');
+              }}
+            />
+          );
+        }
+        if (activeSection === 'My Cart') {
+          return (
+            <LiveRetailerCartPanel
+              session={session}
+              branches={locations}
+              isApproved={isRetailerApproved}
+              onBrowseProducts={() => navigateSection('Browse Products')}
+              onOpenBranches={() => navigateSection('Branches')}
+              onOrderCreated={(orderNumber) => {
+                setRecentOrderNotice(`Order ${orderNumber} submitted cleanly.`);
+                setActiveSection('My Orders');
+              }}
+            />
+          );
+        }
+      }
     }
 
-    if (isDemoRepositoryEnabled()) {
+    if (demoMode) {
+      if (type === 'retailer' && activeSection === 'Browse Products') {
+        return <RetailerBrowsePanel session={session} onOpenCart={() => setActiveSection('My Cart')} />;
+      }
+      if (type === 'retailer' && activeSection === 'Saved Suppliers') {
+        return <RetailerSavedSuppliersPanel session={session} onBrowseProducts={() => setActiveSection('Browse Products')} />;
+      }
       if (type === 'manufacturer' && activeSection === 'Products') {
-        return <DemoProductPanel session={session} />;
+        return <ManufacturerProductsPanel session={session} />;
       }
       if (type === 'manufacturer' && activeSection === 'Inventory') {
-        return <DemoInventoryPanel session={session} />;
+        return <ManufacturerInventoryPanel session={session} />;
       }
       if (type === 'manufacturer' && ['Orders', 'Dispatch', 'Deliveries'].includes(activeSection)) {
-        return <DemoManufacturerOrdersPanel session={session} section={activeSection} />;
+        return <ManufacturerOrdersPanel session={session} section={activeSection} />;
       }
       if (type === 'retailer' && activeSection === 'My Cart') {
-        return <DemoCartPanel session={session} />;
+        return <RetailerCartPanel session={session} onBrowseProducts={() => setActiveSection('Browse Products')} />;
       }
-      if (type === 'retailer' && ['My Orders', 'Track Delivery'].includes(activeSection)) {
-        return <DemoRetailerOrdersPanel session={session} />;
+      if (type === 'retailer' && activeSection === 'My Orders') {
+        return <RetailerOrdersPanel session={session} mode="orders" />;
+      }
+      if (type === 'retailer' && activeSection === 'Track Delivery') {
+        return <RetailerOrdersPanel session={session} mode="tracking" />;
       }
     }
 
-    const unavailableMessage = type === 'manufacturer'
-      ? 'The current API and database do not provide product, inventory, order, dispatch, or delivery records. These controls are unavailable until those backend modules exist.'
-      : 'The current API and database do not provide published products, cart operations, orders, saved suppliers, or delivery tracking. No sample catalogue or orders are shown.';
-
-    return <FeatureMessage title={`${activeSection} is not connected yet`} message={unavailableMessage} />;
+    return <FeatureMessage title={`${activeSection} is unavailable`} message="Switch to a supported workspace view." />;
   })();
+
+  const sidebarRoleLabel = type === 'manufacturer'
+    ? isOwner ? 'Manufacturer Owner' : 'Manufacturer Staff'
+    : isOwner ? 'Retailer Owner' : 'Retailer Staff';
+  const readOnlySections: WorkspaceSection[] = ['Production units', 'Branches', 'Business Profile'];
 
   return (
     <div className="workspace-shell">
       <aside className="workspace-sidebar">
         <a className="brand-block" href="/" aria-label="DairyLink home">
           <img className="brand-logo" src="/assets/dairylink-logo.svg" alt="" />
-          <span className="workspace-brand-copy"><small>{type === 'manufacturer' ? 'Manufacturer workspace' : 'Retailer portal'}</small><strong>DairyLink</strong></span>
+          <span className="workspace-brand-copy"><small>{sidebarRoleLabel}</small><strong>DairyLink</strong></span>
         </a>
+        {!isOwner && (
+          <div className="staff-sidebar-badge">
+            <span>Staff operational mode</span>
+          </div>
+        )}
         <nav className="workspace-nav" aria-label={`${type} workspace navigation`}>
-          {sections.map((section) => (
-            <button
-              key={section}
-              type="button"
-              className={`workspace-nav-item ${activeSection === section ? 'active' : ''}`}
-              aria-current={activeSection === section ? 'page' : undefined}
-              onClick={() => setActiveSection(section)}
-            >
-              <span className="workspace-nav-indicator" aria-hidden="true" />
-              {section}
-            </button>
-          ))}
+          {sections.map((section) => {
+            const isReadOnlySection = !isOwner && readOnlySections.includes(section);
+            return (
+              <button
+                key={section}
+                type="button"
+                className={`workspace-nav-item ${activeSection === section ? 'active' : ''}`}
+                aria-current={activeSection === section ? 'page' : undefined}
+                onClick={() => navigateSection(section)}
+              >
+                <WorkspaceNavIcon section={section} />
+                <span className="workspace-nav-label">{section}</span>
+                {section === 'Notifications' && !demoMode && (unreadNotificationsQuery.data?.unreadCount ?? 0) > 0 && (
+                  <span className="admin-nav-count tabular-nums">{unreadNotificationsQuery.data?.unreadCount}</span>
+                )}
+                {isReadOnlySection && (
+                  <span className="workspace-nav-lock" title="Read-only for staff" aria-label="Read-only">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <rect x="3.5" y="7.5" width="9" height="6" rx="1.5" />
+                      <path d="M5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2" strokeLinecap="round" />
+                    </svg>
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
         <div className="workspace-user">
-          <strong>{user.fullName}</strong>
+          <div className="workspace-user-head">
+            <strong>{user.fullName}</strong>
+            <span className={`workspace-role-chip ${!isOwner ? 'workspace-role-chip-staff' : ''}`}>
+              {isOwner ? 'Owner' : 'Staff'}
+            </span>
+          </div>
           <span>{user.email}</span>
           <button type="button" className="text-button" onClick={handleSignOut} disabled={isSigningOut}>
             {isSigningOut ? 'Signing out…' : 'Sign out'}
@@ -696,7 +1010,7 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
       <main className="workspace-main">
         <header className="workspace-topbar">
           <div>
-            <p className="eyebrow">{type === 'manufacturer' ? 'Manufacturer workspace' : 'Retailer workspace'}</p>
+            <p className="eyebrow">{sidebarRoleLabel} workspace</p>
             <h1>{activeSection}</h1>
             <p>
               {business?.displayName ??
@@ -707,7 +1021,13 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
                     : 'Business setup')}
             </p>
           </div>
-          {business && <span className={`business-status status-${business.status}`}>{formatStatus(business.status)}</span>}
+          <div className="workspace-topbar-meta">
+            <span className={`dl-badge ${isOwner ? 'dl-badge-neutral' : 'dl-badge-approved'}`}>
+              {formatStatus(user.role)}
+            </span>
+            {!isOwner && <span className="dl-badge dl-badge-neutral">Read-only settings</span>}
+            {business && <span className={`business-status status-${business.status}`}>{formatStatus(business.status)}</span>}
+          </div>
         </header>
         {isDemoRepositoryEnabled() && (
           <div className="demo-mode-banner">
@@ -717,719 +1037,6 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
         )}
         {content}
       </main>
-    </div>
-  );
-}
-
-function OverviewPanel({
-  type,
-  business,
-  businessLoading,
-  needsBusinessSetup,
-  businessError,
-  locationCount,
-  locationsLoading,
-  locationsError,
-  onOpenProfile,
-}: {
-  type: WorkspaceType;
-  business?: Business;
-  businessLoading: boolean;
-  needsBusinessSetup: boolean;
-  businessError?: string;
-  locationCount?: number;
-  locationsLoading: boolean;
-  locationsError?: string;
-  onOpenProfile: () => void;
-}) {
-  const manufacturer = type === 'manufacturer';
-  return (
-    <div className="workspace-content">
-      {business?.status === 'pending_review' && (
-        <div className="review-notice">
-          Your business is awaiting review. Marketplace operations become available when the required services are connected and the business review is complete.
-        </div>
-      )}
-      {needsBusinessSetup && !businessLoading && (
-        <div className="review-notice">
-          {manufacturer ? 'Create your manufacturer business profile to begin workspace setup.' : 'Create your retailer business profile to begin workspace setup.'}
-          {' '}<button type="button" className="inline-link" onClick={onOpenProfile}>Open Business Profile</button>
-        </div>
-      )}
-      <div className="workspace-summary-grid">
-        <SummaryCard
-          label={manufacturer ? 'Production units' : 'Retail branches'}
-          value={businessLoading || locationsLoading ? '…' : locationsError ? 'Unavailable' : needsBusinessSetup ? '—' : locationCount ?? 0}
-          detail={locationsError ?? (business ? 'From your business account' : 'Complete business setup to begin')}
-        />
-        <SummaryCard label={manufacturer ? 'Active products' : 'Product listings'} value="Not available" detail="Product catalogue API is not implemented" />
-        <SummaryCard label={manufacturer ? 'Low-stock alerts' : 'Cart'} value="Not available" detail="Inventory and cart APIs are not implemented" />
-        <SummaryCard label={manufacturer ? 'Orders awaiting dispatch' : 'My orders'} value="Not available" detail="Order API is not implemented" />
-      </div>
-      {businessError && <ErrorPanel message={businessError} />}
-      {locationsError && <ErrorPanel message={locationsError} />}
-      <section className="workspace-card">
-        <p className="eyebrow eyebrow-dark">Workspace status</p>
-        <h2>                {business?.displayName ?? (needsBusinessSetup ? 'Business setup required' : 'Business profile unavailable')}</h2>
-        <p>
-          {business
-            ? `Business profile status: ${formatStatus(business.status)}. ${manufacturer ? 'Product, inventory and order records are not available in the current backend.' : 'The supplier catalogue, cart and order records are not available in the current backend.'}`
-            : needsBusinessSetup
-              ? 'Use Business Profile to register your organization with the existing DairyLink business API.'
-              : businessError ?? 'Your business profile is being loaded.'}
-        </p>
-        <button type="button" className="button button-secondary" onClick={onOpenProfile}>
-          Business Profile
-        </button>
-      </section>
-    </div>
-  );
-}
-
-function SummaryCard({ label, value, detail }: { label: string; value: string | number; detail: string }) {
-  return (
-    <article className="workspace-summary-card">
-      <p>{label}</p>
-      <strong>{value}</strong>
-      <span>{detail}</span>
-    </article>
-  );
-}
-
-function BusinessProfilePanel({
-  session,
-  type,
-  business,
-  onSaved,
-}: {
-  session: AuthSession;
-  type: WorkspaceType;
-  business?: Business;
-  onSaved: () => void;
-}) {
-  const [isSaving, setIsSaving] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const editable = session.user.role === 'manufacturer_owner' || session.user.role === 'retailer_owner';
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    setIsSaving(true);
-    setFeedback(null);
-    const input = {
-      legalName: String(formData.get('legalName') ?? '').trim(),
-      displayName: String(formData.get('displayName') ?? '').trim(),
-      email: String(formData.get('email') ?? '').trim(),
-      phone: String(formData.get('phone') ?? '').trim(),
-      submittedDetails: String(formData.get('submittedDetails') ?? '').trim(),
-      gstin: String(formData.get('gstin') ?? '').trim() || null,
-      fssaiNumber: String(formData.get('fssaiNumber') ?? '').trim() || null,
-      address: {
-        line1: String(formData.get('line1') ?? '').trim(),
-        line2: String(formData.get('line2') ?? '').trim() || null,
-        city: String(formData.get('city') ?? '').trim(),
-        state: String(formData.get('state') ?? '').trim(),
-        postalCode: String(formData.get('postalCode') ?? '').trim(),
-      },
-    };
-
-    try {
-      await requestApi<Business>(
-        business ? '/businesses/current' : '/businesses',
-        session.accessToken,
-        { method: business ? 'PATCH' : 'POST', body: JSON.stringify(input) },
-      );
-      setFeedback({ type: 'success', message: business ? 'Business profile updated.' : 'Business profile submitted for review.' });
-      onSaved();
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  return (
-    <section className="workspace-card">
-      <div className="workspace-card-heading">
-        <div>
-          <p className="eyebrow eyebrow-dark">{business ? 'Business details' : 'Business onboarding'}</p>
-          <h2>{business ? 'Business Profile' : 'Set up your business'}</h2>
-        </div>
-        {business && <span className={`business-status status-${business.status}`}>{formatStatus(business.status)}</span>}
-      </div>
-      {business?.status === 'pending_review' && <p className="review-note">Your submitted details are awaiting platform review.</p>}
-      {!business && <p className="workspace-muted">This creates a real business profile and submits it for review.</p>}
-      <form className="workspace-form" onSubmit={handleSubmit}>
-        <fieldset disabled={!editable}>
-          <div className="workspace-form-grid">
-            <label className="form-field"><span>Legal business name</span><input name="legalName" defaultValue={business?.legalName} required maxLength={200} /></label>
-            <label className="form-field"><span>Display name</span><input name="displayName" defaultValue={business?.displayName} required maxLength={200} /></label>
-            <label className="form-field"><span>Business email</span><input name="email" type="email" defaultValue={business?.email ?? session.user.email} required maxLength={254} /></label>
-            <label className="form-field"><span>Business phone</span><input name="phone" type="tel" defaultValue={business?.phone ?? session.user.phone ?? ''} required maxLength={32} /></label>
-            <label className="form-field"><span>GSTIN <small>(optional)</small></span><input name="gstin" defaultValue={business?.gstin ?? ''} maxLength={32} /></label>
-            <label className="form-field"><span>FSSAI number <small>(optional)</small></span><input name="fssaiNumber" defaultValue={business?.fssaiNumber ?? ''} maxLength={64} /></label>
-            <label className="form-field form-field-wide"><span>Registered address</span><input name="line1" defaultValue={business?.registeredAddress.line1} required maxLength={200} /></label>
-            <label className="form-field"><span>Address line 2 <small>(optional)</small></span><input name="line2" defaultValue={business?.registeredAddress.line2 ?? ''} maxLength={200} /></label>
-            <label className="form-field"><span>City</span><input name="city" defaultValue={business?.registeredAddress.city} required maxLength={100} /></label>
-            <label className="form-field"><span>State</span><input name="state" defaultValue={business?.registeredAddress.state} required maxLength={100} /></label>
-            <label className="form-field"><span>Postal code</span><input name="postalCode" defaultValue={business?.registeredAddress.postalCode} required maxLength={16} /></label>
-            <label className="form-field form-field-wide"><span>Business details</span><textarea name="submittedDetails" defaultValue={business?.submittedDetails} required maxLength={2000} rows={3} /></label>
-          </div>
-        </fieldset>
-        {feedback && <p className={`form-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>{feedback.message}</p>}
-        {editable && <button className="button button-primary" type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : business ? 'Save business profile' : 'Submit business profile'}</button>}
-        {!editable && <p className="workspace-muted">Only a business owner can change these details.</p>}
-        {!editable && business && <p className="workspace-muted">Business type: {type}</p>}
-      </form>
-    </section>
-  );
-}
-
-function LocationPanel({
-  session,
-  type,
-  locations,
-  isLoading,
-  error,
-  onCreated,
-}: {
-  session: AuthSession;
-  type: WorkspaceType;
-  locations?: BusinessLocation[];
-  isLoading: boolean;
-  error?: string;
-  onCreated: () => void;
-}) {
-  const [isSaving, setIsSaving] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const isOwner = session.user.role === 'manufacturer_owner' || session.user.role === 'retailer_owner';
-  const locationName = type === 'manufacturer' ? 'production unit' : 'retail branch';
-  const title = type === 'manufacturer' ? 'Production units' : 'Retail branches';
-  const endpoint = type === 'manufacturer' ? '/production-units' : '/branches';
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const formData = new FormData(form);
-    setIsSaving(true);
-    setFeedback(null);
-    try {
-      await requestApi<BusinessLocation>(endpoint, session.accessToken, {
-        method: 'POST',
-        body: JSON.stringify({
-          name: String(formData.get('name') ?? '').trim(),
-          contactName: String(formData.get('contactName') ?? '').trim(),
-          contactPhone: String(formData.get('contactPhone') ?? '').trim(),
-          address: {
-            line1: String(formData.get('line1') ?? '').trim(),
-            line2: String(formData.get('line2') ?? '').trim() || null,
-            city: String(formData.get('city') ?? '').trim(),
-            state: String(formData.get('state') ?? '').trim(),
-            postalCode: String(formData.get('postalCode') ?? '').trim(),
-          },
-        }),
-      });
-      form.reset();
-      setFeedback({ type: 'success', message: `The ${locationName} was added.` });
-      onCreated();
-    } catch (requestError) {
-      setFeedback({ type: 'error', message: getErrorText(requestError) });
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  return (
-    <div className="workspace-content">
-      {feedback && <p className={`form-feedback ${feedback.type}`}>{feedback.message}</p>}
-      <section className="workspace-card">
-        <div className="workspace-card-heading">
-          <div><p className="eyebrow eyebrow-dark">Business locations</p><h2>{title}</h2></div>
-          <span className="record-count">{locations?.length ?? 0}</span>
-        </div>
-        {isLoading && <LoadingPanel />}
-        {error && <ErrorPanel message={error} />}
-        {!isLoading && !error && locations?.length === 0 && <p className="empty-state">No {locationName}s have been added to this business yet.</p>}
-        {locations && locations.length > 0 && (
-          <div className="location-list">
-            {locations.map((location) => (
-              <article className="location-row" key={location.id}>
-                <div><strong>{location.name}</strong><span>{location.address.line1}, {location.address.city}, {location.address.state} {location.address.postalCode}</span></div>
-                <span className={`business-status status-${location.status}`}>{formatStatus(location.status)}</span>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {isOwner && (
-        <section className="workspace-card">
-          <p className="eyebrow eyebrow-dark">Add location</p>
-          <h2>New {locationName}</h2>
-          <form className="workspace-form" onSubmit={handleSubmit}>
-            <div className="workspace-form-grid">
-              <label className="form-field"><span>Name</span><input name="name" required maxLength={120} /></label>
-              <label className="form-field"><span>Contact name</span><input name="contactName" required maxLength={120} /></label>
-              <label className="form-field"><span>Contact phone</span><input name="contactPhone" type="tel" required maxLength={32} /></label>
-              <label className="form-field form-field-wide"><span>Address</span><input name="line1" required maxLength={200} /></label>
-              <label className="form-field"><span>Address line 2 <small>(optional)</small></span><input name="line2" maxLength={200} /></label>
-              <label className="form-field"><span>City</span><input name="city" required maxLength={100} /></label>
-              <label className="form-field"><span>State</span><input name="state" required maxLength={100} /></label>
-              <label className="form-field"><span>Postal code</span><input name="postalCode" required maxLength={16} /></label>
-            </div>
-            {feedback && <p className={`form-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>{feedback.message}</p>}
-            <button className="button button-primary" type="submit" disabled={isSaving}>{isSaving ? 'Adding…' : `Add ${locationName}`}</button>
-          </form>
-        </section>
-      )}
-      {!isOwner && <p className="workspace-muted">Only a business owner can add locations.</p>}
-    </div>
-  );
-}
-
-function DemoProductPanel({ session }: { session: AuthSession }) {
-  const queryClient = useQueryClient();
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const productsQuery = useQuery({
-    queryKey: ['demo-products'],
-    queryFn: () => requestApi<DemoProduct[]>('/products', session.accessToken),
-  });
-
-  async function handleCreate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    setIsSaving(true);
-    setFeedback(null);
-    try {
-      await requestApi('/products', session.accessToken, {
-        method: 'POST',
-        body: JSON.stringify({
-          name: String(data.get('name') ?? '').trim(),
-          category: String(data.get('category') ?? '').trim(),
-          description: String(data.get('description') ?? '').trim(),
-          sku: String(data.get('sku') ?? '').trim(),
-          unit: String(data.get('unit') ?? '').trim(),
-          moq: Number(data.get('moq')),
-          tiers: [{ minimumQuantity: Number(data.get('tierQuantity')), unitPricePaise: Math.round(Number(data.get('tierPrice')) * 100) }],
-        }),
-      });
-      form.reset();
-      setFeedback({ type: 'success', message: 'Product created as a draft.' });
-      await queryClient.invalidateQueries({ queryKey: ['demo-products'] });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function publish(product: DemoProduct) {
-    setFeedback(null);
-    try {
-      await requestApi(`/products/${product.id}/publish`, session.accessToken, { method: 'POST' });
-      setFeedback({ type: 'success', message: `${product.name} is now published.` });
-      await queryClient.invalidateQueries({ queryKey: ['demo-products'] });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    }
-  }
-
-  return (
-    <div className="workspace-content">
-      <section className="workspace-card">
-        <p className="eyebrow eyebrow-dark">Product catalogue</p>
-        <h2>Create a dairy product</h2>
-        <form className="workspace-form" onSubmit={handleCreate}>
-          <div className="workspace-form-grid">
-            <label className="form-field"><span>Product name</span><input name="name" required /></label>
-            <label className="form-field"><span>Category</span><input name="category" defaultValue="Milk" required /></label>
-            <label className="form-field"><span>SKU</span><input name="sku" required /></label>
-            <label className="form-field"><span>Sale unit</span><input name="unit" placeholder="1 litre pouch" required /></label>
-            <label className="form-field"><span>Minimum order quantity</span><input name="moq" type="number" min="1" defaultValue="20" required /></label>
-            <label className="form-field"><span>Tier minimum quantity</span><input name="tierQuantity" type="number" min="1" defaultValue="20" required /></label>
-            <label className="form-field"><span>Tier price (₹)</span><input name="tierPrice" type="number" min="1" step="0.01" defaultValue="52" required /></label>
-            <label className="form-field form-field-wide"><span>Description</span><textarea name="description" rows={2} /></label>
-          </div>
-          {feedback && <p className={`form-feedback ${feedback.type}`}>{feedback.message}</p>}
-          <button className="button button-primary" type="submit" disabled={isSaving}>{isSaving ? 'Creating…' : 'Create draft product'}</button>
-        </form>
-      </section>
-      <section className="workspace-card">
-        <div className="workspace-card-heading"><div><p className="eyebrow eyebrow-dark">Products</p><h2>Your catalogue</h2></div><span className="record-count">{productsQuery.data?.length ?? 0}</span></div>
-        {productsQuery.isLoading && <LoadingPanel />}
-        {productsQuery.data?.map((product) => (
-          <article className="location-row" key={product.id}>
-            <div><strong>{product.name}</strong><span>{product.sku} · {product.unit} · MOQ {product.moq}</span></div>
-            <div className="admin-actions">
-              <span className={`business-status status-${product.status === 'published' ? 'approved' : 'pending_review'}`}>{product.status}</span>
-              {product.status === 'draft' && <button type="button" className="button button-secondary" onClick={() => publish(product)}>Publish</button>}
-            </div>
-          </article>
-        ))}
-      </section>
-    </div>
-  );
-}
-function RetailerCatalogue({ categories, isLoading, error }: { categories?: ProductCategory[]; isLoading: boolean; error?: string }) {
-  return (
-    <div className="workspace-content">
-      <section className="workspace-card">
-        <p className="eyebrow eyebrow-dark">Wholesale catalogue</p>
-        <h2>Browse dairy products</h2>
-        {isLoading && <LoadingPanel />}
-        {error && <ErrorPanel message={error} />}
-        {categories?.map((category) => <span className="category-chip" key={category.id}>{category.name}</span>)}
-      </section>
-      <FeatureMessage title="Catalogue not connected" message="Published product, cart, and order APIs are not available in the PostgreSQL-backed application yet." />
-    </div>
-  );
-}
-
-function DemoInventoryPanel({ session }: { session: AuthSession }) {
-  const queryClient = useQueryClient();
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const productsQuery = useQuery({
-    queryKey: ['demo-inventory'],
-    queryFn: () => requestApi<DemoProduct[]>('/inventory', session.accessToken),
-  });
-
-  async function receiveStock(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    setFeedback(null);
-    try {
-      await requestApi('/inventory/receipt', session.accessToken, {
-        method: 'POST',
-        body: JSON.stringify({
-          productId: String(data.get('productId')),
-          quantity: Number(data.get('quantity')),
-          lot: String(data.get('lot')),
-          expiryDate: String(data.get('expiryDate')),
-        }),
-      });
-      form.reset();
-      setFeedback({ type: 'success', message: 'Stock receipt recorded.' });
-      await queryClient.invalidateQueries({ queryKey: ['demo-inventory'] });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    }
-  }
-
-  return (
-    <div className="workspace-content">
-      <section className="workspace-card">
-        <p className="eyebrow eyebrow-dark">Production-unit inventory</p>
-        <h2>Receive stock</h2>
-        <form className="workspace-form" onSubmit={receiveStock}>
-          <div className="workspace-form-grid">
-            <label className="form-field"><span>Product</span><select name="productId" required>{productsQuery.data?.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
-            <label className="form-field"><span>Quantity</span><input name="quantity" type="number" min="1" required /></label>
-            <label className="form-field"><span>Lot / batch reference</span><input name="lot" required /></label>
-            <label className="form-field"><span>Expiry date</span><input name="expiryDate" type="date" required /></label>
-          </div>
-          {feedback && <p className={`form-feedback ${feedback.type}`}>{feedback.message}</p>}
-          <button className="button button-primary" type="submit">Record stock receipt</button>
-        </form>
-      </section>
-      <section className="workspace-card">
-        <p className="eyebrow eyebrow-dark">Available batches</p>
-        <h2>Stock ledger</h2>
-        {productsQuery.data?.map((product) => (
-          <div key={product.id} className="location-list">
-            <div className="location-row"><div><strong>{product.name}</strong><span>{product.sku}</span></div></div>
-            {product.batches.map((batch) => (
-              <div className="location-row" key={batch.id}>
-                <div><strong>{batch.lot}</strong><span>Expiry {batch.expiryDate}</span></div>
-                <span className="business-status status-approved">{batch.onHand - batch.reserved} available / {batch.reserved} reserved</span>
-              </div>
-            ))}
-            {!product.batches.length && <p className="empty-state">No stock batches recorded.</p>}
-          </div>
-        ))}
-      </section>
-    </div>
-  );
-}
-
-function DemoManufacturerOrdersPanel({ session, section }: { session: AuthSession; section: string }) {
-  const queryClient = useQueryClient();
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [deliveryCharge, setDeliveryCharge] = useState('');
-  const [deliveryNote, setDeliveryNote] = useState('');
-  const ordersQuery = useQuery({
-    queryKey: ['demo-orders'],
-    queryFn: () => requestApi<DemoOrder[]>('/orders', session.accessToken),
-  });
-  const settingsQuery = useQuery({
-    queryKey: ['demo-delivery-settings'],
-    queryFn: () => requestApi<{ chargePaise: number; conditionsNote: string }>('/delivery-settings', session.accessToken),
-  });
-
-  async function action(order: DemoOrder, actionName: 'accept' | 'reject' | 'reserve' | 'process' | 'dispatch', extra: Record<string, unknown> = {}) {
-    setFeedback(null);
-    try {
-      await requestApi(`/orders/${order.id}/${actionName}`, session.accessToken, { method: 'POST', body: JSON.stringify(extra) });
-      setFeedback({ type: 'success', message: `${order.orderNumber}: ${actionName} completed.` });
-      await queryClient.invalidateQueries({ queryKey: ['demo-orders'] });
-      await queryClient.invalidateQueries({ queryKey: ['demo-inventory'] });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    }
-  }
-
-  async function saveDeliverySettings(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFeedback(null);
-    try {
-      await requestApi('/delivery-settings', session.accessToken, {
-        method: 'PUT',
-        body: JSON.stringify({ chargePaise: Math.round(Number(deliveryCharge) * 100), minimumOrderPaise: null, conditionsNote: deliveryNote }),
-      });
-      await queryClient.invalidateQueries({ queryKey: ['demo-delivery-settings'] });
-      setFeedback({ type: 'success', message: 'Delivery charge settings saved.' });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    }
-  }
-
-  async function updateDeliveryStatus(order: DemoOrder, status: 'in_transit' | 'delivered' | 'failed', trackingReference: string) {
-    try {
-      await requestApi(`/orders/${order.id}/delivery`, session.accessToken, { method: 'POST', body: JSON.stringify({ status, trackingReference }) });
-      setFeedback({ type: 'success', message: `Delivery marked ${status}.` });
-      await queryClient.invalidateQueries({ queryKey: ['demo-orders'] });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    }
-  }
-
-  const incoming = ordersQuery.data?.filter((order) => order.status !== 'completed' && order.status !== 'rejected') ?? [];
-  return (
-    <div className="workspace-content">
-      {section === 'Deliveries' && (
-        <section className="workspace-card">
-          <p className="eyebrow eyebrow-dark">Delivery configuration</p>
-          <h2>Manual delivery settings</h2>
-          <form className="workspace-form" onSubmit={saveDeliverySettings}>
-            <div className="workspace-form-grid">
-              <label className="form-field"><span>Delivery charge (₹)</span><input type="number" min="0" step="0.01" value={deliveryCharge || (settingsQuery.data ? (settingsQuery.data.chargePaise / 100).toString() : '50')} onChange={(event) => setDeliveryCharge(event.target.value)} /></label>
-              <label className="form-field"><span>Conditions</span><input value={deliveryNote || settingsQuery.data?.conditionsNote || ''} onChange={(event) => setDeliveryNote(event.target.value)} /></label>
-            </div>
-            <button className="button button-primary" type="submit">Save delivery settings</button>
-          </form>
-        </section>
-      )}
-      {feedback && <p className={`form-feedback ${feedback.type}`}>{feedback.message}</p>}
-      <section className="workspace-card">
-        <div className="workspace-card-heading"><div><p className="eyebrow eyebrow-dark">{section}</p><h2>Manufacturer orders</h2></div><span className="record-count">{incoming.length}</span></div>
-        {incoming.map((order) => (
-          <article className="admin-business-row" key={order.id}>
-            <div><strong>{order.orderNumber}</strong><span>{order.retailerName} · {order.branchName} · ₹{(order.totalPaise / 100).toFixed(2)}</span></div>
-            <span className={`business-status status-${order.status === 'rejected' ? 'rejected' : 'pending_review'}`}>{order.status}</span>
-            <div className="admin-actions">
-              {order.status === 'submitted' && <>
-                <button type="button" className="button button-primary" onClick={() => action(order, 'accept')}>Accept</button>
-                <button type="button" className="button button-secondary" onClick={() => action(order, 'reject')}>Reject</button>
-              </>}
-              {order.status === 'accepted' && <button type="button" className="button button-primary" onClick={() => action(order, 'reserve', { productionUnitId: 'unit-a' })}>Reserve FEFO</button>}
-              {order.status === 'reserved' && <button type="button" className="button button-primary" onClick={() => action(order, 'process')}>Process</button>}
-              {order.status === 'processing' && <button type="button" className="button button-primary" onClick={() => action(order, 'dispatch', { deliveryMode: 'manufacturer_managed', trackingReference: `MAN-${order.orderNumber}` })}>Dispatch</button>}
-              {order.status === 'dispatched' && <>
-                <button type="button" className="button button-secondary" onClick={() => updateDeliveryStatus(order, 'in_transit', `MAN-${order.orderNumber}`)}>In transit</button>
-                <button type="button" className="button button-primary" onClick={() => updateDeliveryStatus(order, 'delivered', `MAN-${order.orderNumber}`)}>Delivered</button>
-                <button type="button" className="button button-secondary" onClick={() => updateDeliveryStatus(order, 'failed', `MAN-${order.orderNumber}`)}>Failed</button>
-              </>}
-            </div>
-          </article>
-        ))}
-        {!incoming.length && <p className="empty-state">No active manufacturer orders.</p>}
-      </section>
-    </div>
-  );
-}
-
-function DemoRetailerCatalogue({ session }: { session: AuthSession }) {
-  const queryClient = useQueryClient();
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const productsQuery = useQuery({
-    queryKey: ['demo-discovery'],
-    queryFn: () => requestApi<DemoProduct[]>('/products/discover', session.accessToken),
-  });
-  const cartQuery = useQuery({
-    queryKey: ['demo-cart'],
-    queryFn: () => requestApi<Array<{ productId: string; quantity: number }>>('/cart', session.accessToken),
-  });
-
-  async function addToCart(product: DemoProduct) {
-    setFeedback(null);
-    try {
-      const items = [...(cartQuery.data ?? [])];
-      const existing = items.find((item) => item.productId === product.id);
-      if (existing) existing.quantity += product.moq;
-      else items.push({ productId: product.id, quantity: product.moq });
-      await requestApi('/cart', session.accessToken, { method: 'PUT', body: JSON.stringify({ items }) });
-      setFeedback({ type: 'success', message: `${product.name} added to cart at the MOQ.` });
-      await queryClient.invalidateQueries({ queryKey: ['demo-cart'] });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    }
-  }
-
-  return (
-    <div className="workspace-content">
-      {feedback && <p className={`form-feedback ${feedback.type}`}>{feedback.message}</p>}
-      <section className="workspace-card">
-        <p className="eyebrow eyebrow-dark">Manufacturer discovery</p>
-        <h2>Nandini Valley Dairy</h2>
-        <p className="workspace-muted">Coimbatore, Tamil Nadu · Fictional approved manufacturer</p>
-        {productsQuery.data?.map((product) => (
-          <article className="location-row" key={product.id}>
-            <div><strong>{product.name}</strong><span>{product.sku} · {product.unit} · MOQ {product.moq}</span></div>
-            <button type="button" className="button button-primary" onClick={() => addToCart(product)}>Add to cart</button>
-          </article>
-        ))}
-      </section>
-    </div>
-  );
-}
-
-function DemoCartPanel({ session }: { session: AuthSession }) {
-  const queryClient = useQueryClient();
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [branchId, setBranchId] = useState('branch-a');
-  const [paymentMethod, setPaymentMethod] = useState<'prepaid' | 'pay_on_delivery'>('pay_on_delivery');
-  const cartQuery = useQuery({
-    queryKey: ['demo-cart'],
-    queryFn: () => requestApi<Array<{ productId: string; quantity: number }>>('/cart', session.accessToken),
-  });
-  const productsQuery = useQuery({
-    queryKey: ['demo-discovery'],
-    queryFn: () => requestApi<DemoProduct[]>('/products/discover', session.accessToken),
-  });
-  const branchesQuery = useQuery({
-    queryKey: ['demo-branches'],
-    queryFn: () => requestApi<Array<{ id: string; name: string }>>('/branches', session.accessToken),
-  });
-  const deliveryQuery = useQuery({
-    queryKey: ['demo-delivery-settings'],
-    queryFn: () => requestApi<{ chargePaise: number }>('/delivery-settings', session.accessToken),
-  });
-
-  const items = (cartQuery.data ?? []).map((cartItem) => {
-    const product = productsQuery.data?.find((item) => item.id === cartItem.productId);
-    const tier = product ? [...product.tiers].reverse().find((candidate) => cartItem.quantity >= candidate.minimumQuantity) : undefined;
-    return { cartItem, product, unitPricePaise: tier?.unitPricePaise ?? 0 };
-  });
-  const subtotal = items.reduce((sum, item) => sum + item.cartItem.quantity * item.unitPricePaise, 0);
-  const deliveryCharge = deliveryQuery.data?.chargePaise ?? 0;
-
-  async function updateQuantity(productId: string, quantity: number) {
-    const itemsToSave = (cartQuery.data ?? []).map((item) => item.productId === productId ? { ...item, quantity } : item).filter((item) => item.quantity > 0);
-    await requestApi('/cart', session.accessToken, { method: 'PUT', body: JSON.stringify({ items: itemsToSave }) });
-    await queryClient.invalidateQueries({ queryKey: ['demo-cart'] });
-  }
-
-  async function checkout() {
-    setFeedback(null);
-    try {
-      await requestApi('/orders/checkout', session.accessToken, {
-        method: 'POST',
-        body: JSON.stringify({ branchId, paymentMethod }),
-      });
-      setFeedback({ type: 'success', message: 'Order created and submitted to the manufacturer.' });
-      await queryClient.invalidateQueries({ queryKey: ['demo-cart'] });
-      await queryClient.invalidateQueries({ queryKey: ['demo-orders'] });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    }
-  }
-
-  return (
-    <div className="workspace-content">
-      {feedback && <p className={`form-feedback ${feedback.type}`}>{feedback.message}</p>}
-      <section className="workspace-card">
-        <p className="eyebrow eyebrow-dark">Shopping cart</p>
-        <h2>Review and checkout</h2>
-        {!items.length && <p className="empty-state">Your cart is empty. Add a published product first.</p>}
-        {items.map(({ cartItem, product, unitPricePaise }) => (
-          <div className="location-row" key={cartItem.productId}>
-            <div><strong>{product?.name ?? cartItem.productId}</strong><span>{cartItem.quantity} × ₹{(unitPricePaise / 100).toFixed(2)}</span></div>
-            <input
-              aria-label={`Quantity for ${product?.name ?? 'product'}`}
-              className="cart-quantity"
-              type="number"
-              min={product?.moq ?? 1}
-              value={cartItem.quantity}
-              onChange={(event) => updateQuantity(cartItem.productId, Number(event.target.value))}
-            />
-          </div>
-        ))}
-      </section>
-      {items.length > 0 && (
-        <section className="workspace-card">
-          <div className="workspace-form-grid">
-            <label className="form-field"><span>Receiving branch</span><select value={branchId} onChange={(event) => setBranchId(event.target.value)}>{branchesQuery.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
-            <label className="form-field"><span>Payment method</span><select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as 'prepaid' | 'pay_on_delivery')}><option value="pay_on_delivery">Pay on delivery (simulated)</option><option value="prepaid">Prepaid (simulated)</option></select></label>
-          </div>
-          <div className="order-total">
-            <span>Products <strong>₹{(subtotal / 100).toFixed(2)}</strong></span>
-            <span>Delivery <strong>₹{(deliveryCharge / 100).toFixed(2)}</strong></span>
-            <span className="order-total-final">Total <strong>₹{((subtotal + deliveryCharge) / 100).toFixed(2)}</strong></span>
-          </div>
-          <button type="button" className="button button-primary" onClick={checkout}>Place demo order</button>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function DemoRetailerOrdersPanel({ session }: { session: AuthSession }) {
-  const queryClient = useQueryClient();
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const ordersQuery = useQuery({
-    queryKey: ['demo-orders'],
-    queryFn: () => requestApi<DemoOrder[]>('/orders', session.accessToken),
-  });
-  const myOrders = ordersQuery.data?.filter((order) => order.retailerName === 'Fresh Cart Retail') ?? [];
-
-  async function recordPayment(order: DemoOrder) {
-    setFeedback(null);
-    try {
-      await requestApi(`/payments/${order.id}/simulate`, session.accessToken, { method: 'POST' });
-      setFeedback({ type: 'success', message: 'Simulated prepaid payment recorded.' });
-      await queryClient.invalidateQueries({ queryKey: ['demo-orders'] });
-    } catch (error) {
-      setFeedback({ type: 'error', message: getErrorText(error) });
-    }
-  }
-
-  return (
-    <div className="workspace-content">
-      {feedback && <p className={`form-feedback ${feedback.type}`}>{feedback.message}</p>}
-      <section className="workspace-card">
-        <p className="eyebrow eyebrow-dark">Order history</p>
-        <h2>Retailer orders</h2>
-        {myOrders.map((order) => (
-          <article className="order-history-card" key={order.id}>
-            <div className="location-row">
-              <div><strong>{order.orderNumber}</strong><span>{order.branchName} · ₹{(order.totalPaise / 100).toFixed(2)}</span></div>
-              <span className="business-status status-pending_review">{order.status}</span>
-            </div>
-            <div className="payment-delivery-row">
-              <span><small>Payment</small>{order.paymentStatus.replace(/_/g, ' ')}</span>
-              <span><small>Delivery</small>{order.deliveryStatus.replace(/_/g, ' ')}</span>
-              {order.trackingReference && <span><small>Tracking</small>{order.trackingReference}</span>}
-            </div>
-            {order.paymentMethod === 'prepaid' && order.paymentStatus === 'awaiting_payment' && <button type="button" className="button button-secondary" onClick={() => recordPayment(order)}>Record simulated payment</button>}
-            <ol className="order-history">
-              {order.history.map((event, index) => <li key={`${event.at}-${index}`}><strong>{event.label}</strong><span>{new Date(event.at).toLocaleString()}</span></li>)}
-            </ol>
-          </article>
-        ))}
-        {!myOrders.length && <p className="empty-state">No retailer orders yet.</p>}
-      </section>
     </div>
   );
 }
@@ -1456,6 +1063,16 @@ function ChangePasswordForm({ session }: { session: AuthSession }) {
   const queryClient = useQueryClient();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [newPasswordValue, setNewPasswordValue] = useState('');
+  const [confirmPasswordValue, setConfirmPasswordValue] = useState('');
+
+  const hasValidLength = newPasswordValue.length >= 12 && newPasswordValue.length <= 72;
+  const hasLetter = /[A-Za-z]/.test(newPasswordValue);
+  const hasNumber = /[0-9]/.test(newPasswordValue);
+  const passwordsMatch = newPasswordValue.length > 0 && newPasswordValue === confirmPasswordValue;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1487,22 +1104,217 @@ function ChangePasswordForm({ session }: { session: AuthSession }) {
   }
 
   return (
-    <div className="portal-page">
-      <PortalHeader />
-      <main className="portal-main login-main">
-        <p className="eyebrow eyebrow-dark">Account security</p>
-        <h1>Change your temporary password</h1>
-        <p className="portal-lead">Your business administrator requires a password change before you continue.</p>
-        <form className="portal-form" onSubmit={handleSubmit}>
-          <label className="form-field"><span>Current password</span><input name="currentPassword" type="password" autoComplete="current-password" required /></label>
-          <label className="form-field"><span>New password</span><input name="newPassword" type="password" minLength={12} maxLength={72} pattern="(?=.*[A-Za-z])(?=.*[0-9]).{12,72}" required /><small>12–72 characters, with at least one letter and one number.</small></label>
-          <label className="form-field"><span>Confirm new password</span><input name="confirmPassword" type="password" minLength={12} maxLength={72} required /></label>
-          {feedback && <p className={`form-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>{feedback.message}</p>}
-          <button className="button button-primary button-large registration-submit" type="submit" disabled={isSaving}>{isSaving ? 'Updating…' : 'Update password'}</button>
-        </form>
-      </main>
-    </div>
+    <AuthSplitShell
+      eyebrow="Account security"
+      title="Change your temporary password"
+      subtitle="Your business administrator requires a password change before you continue."
+      asideEyebrow="Workspace Protection"
+      asideTitle="Keep your organization’s operations secure."
+      asideDescription="Staff and invited team members rotate their temporary password on first sign-in before accessing business records."
+      asideHighlights={[
+        {
+          title: 'Strong credential standard',
+          description: 'Use 12–72 characters combining letters and numbers.',
+        },
+        {
+          title: 'Immediate workspace access',
+          description: 'Your session unlocks your assigned workspace right after update.',
+        },
+      ]}
+    >
+      <div className="dl-notice dl-notice-sage auth-security-banner auth-security-meta">
+        <div>
+          <span>Signed in as</span>
+          <strong>{session.user.email}</strong>
+        </div>
+        <span className="dl-badge dl-badge-approved">{formatStatus(session.user.role)}</span>
+      </div>
+
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <label className="form-field">
+          <span>Current password</span>
+          <div className="password-input-wrap">
+            <input name="currentPassword" type={showCurrent ? 'text' : 'password'} autoComplete="current-password" required />
+            <PasswordVisibilityToggle
+              visible={showCurrent}
+              onToggle={() => setShowCurrent((prev) => !prev)}
+              label="current password"
+            />
+          </div>
+        </label>
+        <label className="form-field">
+          <span>New password</span>
+          <div className="password-input-wrap">
+            <input
+              name="newPassword"
+              type={showNew ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={12}
+              maxLength={72}
+              pattern="(?=.*[A-Za-z])(?=.*[0-9]).{12,72}"
+              value={newPasswordValue}
+              onChange={(event) => setNewPasswordValue(event.target.value)}
+              required
+            />
+            <PasswordVisibilityToggle
+              visible={showNew}
+              onToggle={() => setShowNew((prev) => !prev)}
+              label="new password"
+            />
+          </div>
+          <small>12–72 characters, with at least one letter and one number.</small>
+        </label>
+        <label className="form-field">
+          <span>Confirm new password</span>
+          <div className="password-input-wrap">
+            <input
+              name="confirmPassword"
+              type={showConfirm ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={12}
+              maxLength={72}
+              value={confirmPasswordValue}
+              onChange={(event) => setConfirmPasswordValue(event.target.value)}
+              required
+            />
+            <PasswordVisibilityToggle
+              visible={showConfirm}
+              onToggle={() => setShowConfirm((prev) => !prev)}
+              label="confirm new password"
+            />
+          </div>
+        </label>
+
+        <ul className="pwd-checklist" aria-label="Password requirements">
+          <li className={hasValidLength ? 'met' : ''}>12 to 72 characters</li>
+          <li className={hasLetter ? 'met' : ''}>At least one letter</li>
+          <li className={hasNumber ? 'met' : ''}>At least one number</li>
+          <li className={passwordsMatch ? 'met' : ''}>Passwords match</li>
+        </ul>
+
+        {feedback && (
+          <p className={`form-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>
+            {feedback.message}
+          </p>
+        )}
+        <button className="button button-primary button-large registration-submit" type="submit" disabled={isSaving}>
+          {isSaving ? 'Updating…' : 'Update password'}
+        </button>
+      </form>
+    </AuthSplitShell>
   );
+}
+
+function WorkspaceNavIcon({ section }: { section: WorkspaceSection }) {
+  const common = { viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, 'aria-hidden': true as const };
+  switch (section) {
+    case 'Overview':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <rect x="3" y="3" width="6" height="6" rx="1.5" />
+          <rect x="11" y="3" width="6" height="6" rx="1.5" />
+          <rect x="3" y="11" width="6" height="6" rx="1.5" />
+          <rect x="11" y="11" width="6" height="6" rx="1.5" />
+        </svg>
+      );
+    case 'Products':
+    case 'Browse Products':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <path d="M4 6.5 10 3l6 3.5v7L10 17l-6-3.5v-7Z" strokeLinejoin="round" />
+          <path d="M10 10v7M10 10l6-3.5M10 10 4 6.5" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'Inventory':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <path d="M4 5.5h12M4 10h12M4 14.5h8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'Orders':
+    case 'My Orders':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <rect x="4" y="3.5" width="12" height="13" rx="2" />
+          <path d="M7 8h6M7 11.5h4" strokeLinecap="round" />
+        </svg>
+      );
+    case 'Dispatch':
+    case 'Deliveries':
+    case 'Track Delivery':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <path d="M2.5 6h9v7.5h-9V6Zm9 2.5h3l2.5 2.5v2.5h-5.5v-5Z" strokeLinejoin="round" />
+          <circle cx="6" cy="15" r="1.4" />
+          <circle cx="14.5" cy="15" r="1.4" />
+        </svg>
+      );
+    case 'Production units':
+    case 'Branches':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <path d="M3 16.5V9l4.5 2.5V9L12 11.5V4.5h5v12H3Z" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'My Cart':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <path d="M3 4.5h2l1.8 7.5h7.8l1.4-5H6" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="8" cy="15.5" r="1.2" />
+          <circle cx="14" cy="15.5" r="1.2" />
+        </svg>
+      );
+    case 'Saved Suppliers':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <path d="M10 16.5s-6-3.7-6-8.3A3.5 3.5 0 0 1 10 5.8a3.5 3.5 0 0 1 6 2.4c0 4.6-6 8.3-6 8.3Z" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'Business Profile':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <circle cx="10" cy="7" r="3" />
+          <path d="M4.5 16.5a5.5 5.5 0 0 1 11 0" strokeLinecap="round" />
+        </svg>
+      );
+    case 'Credit':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <rect x="2.5" y="5" width="15" height="10" rx="2" />
+          <path d="M2.5 8.5h15" />
+        </svg>
+      );
+    case 'Compliance':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <path d="M10 2.5 16 5v4.5c0 4-2.5 6.8-6 8-3.5-1.2-6-4-6-8V5l6-2.5Z" strokeLinejoin="round" />
+          <path d="m7.5 10 1.8 1.8 3.4-3.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'Team & Staff':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <circle cx="7.5" cy="7" r="2.5" />
+          <path d="M3 16a4.5 4.5 0 0 1 9 0" strokeLinecap="round" />
+          <circle cx="14" cy="7.5" r="2" />
+          <path d="M13 15.5a3.5 3.5 0 0 1 4.5-3" strokeLinecap="round" />
+        </svg>
+      );
+    case 'Complaints':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <path d="M10 3.5 17 16H3L10 3.5Z" strokeLinejoin="round" />
+          <path d="M10 8.5v3.5M10 14h.01" strokeLinecap="round" />
+        </svg>
+      );
+    case 'Notifications':
+      return (
+        <svg className="workspace-nav-svg" {...common}>
+          <path d="M6 8a4 4 0 1 1 8 0c0 3 1.5 4.5 1.5 4.5H4.5S6 11 6 8Z" strokeLinejoin="round" />
+          <path d="M8.5 15a1.5 1.5 0 0 0 3 0" strokeLinecap="round" />
+        </svg>
+      );
+  }
 }
 
 function getErrorText(error: unknown): string {

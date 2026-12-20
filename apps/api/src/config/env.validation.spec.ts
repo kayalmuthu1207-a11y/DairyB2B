@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import { validateEnvironment } from './env.validation';
+
+function withEnv(overrides: Record<string, string | undefined>, fn: () => ReturnType<typeof validateEnvironment>) {
+  const previous = { ...process.env };
+  try {
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    return fn();
+  } finally {
+    process.env = previous;
+  }
+}
+
+const baseEnv = {
+  PORT: '3001',
+  DATABASE_URL: 'postgresql://mock_user:mock_pass@localhost:5432/mock_db',
+  CORS_ORIGIN: 'https://app.example.test',
+  INITIAL_ADMIN_EMAIL: 'admin@example.test',
+  INITIAL_ADMIN_PASSWORD: 'SyntheticAdminValue12',
+  COOKIE_SECURE: undefined,
+  COOKIE_SAME_SITE: undefined,
+  TRUST_PROXY: undefined,
+};
+
+const strongAccessSecret = 'k9P2mX7qR4vT8wZ1bN6cY3hJ5lD0gS4fQ2aE7uW9';
+const strongRefreshSecret = 'm4X8vN2pK6qR1tY5zB9cD3fH7jL0wP4sE8aU2nQ6';
+
+describe('validateEnvironment', () => {
+  it('accepts strong distinct JWT secrets in development and production', () => {
+    const devEnv = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'development',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+      },
+      () => validateEnvironment(),
+    );
+    expect(devEnv.trustProxy).toBe(false);
+    expect(devEnv.cookieSecure).toBe(false);
+
+    const prodEnv = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+        TRUST_PROXY: '1',
+      },
+      () => validateEnvironment(),
+    );
+    expect(prodEnv.trustProxy).toBe(1);
+    expect(prodEnv.cookieSecure).toBe(true);
+  });
+
+  it('rejects JWT access and refresh secrets shorter than 32 characters', () => {
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'development',
+          JWT_ACCESS_SECRET: 'too-short-access-key',
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/JWT_ACCESS_SECRET must be at least 32 characters long/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'development',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: 'short-refresh',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/JWT_REFRESH_SECRET must be at least 32 characters long/i);
+  });
+
+  it('rejects weak, default, repeated, or identical JWT secrets in production without leaking secret contents', () => {
+    const defaultPlaceholder = 'replace-with-a-random-access-secret';
+    let caughtMessage = '';
+    try {
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: defaultPlaceholder,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+        },
+        () => validateEnvironment(),
+      );
+    } catch (error) {
+      caughtMessage = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(caughtMessage).toMatch(/too weak or uses a default\/example value/i);
+    expect(caughtMessage).not.toContain(defaultPlaceholder);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/too weak/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongAccessSecret,
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/distinct in production/i);
+  });
+
+  it('rejects wildcard TRUST_PROXY=true and accepts valid hop counts, presets, and IP/CIDR lists', () => {
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          TRUST_PROXY: 'true',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/cannot be set to "true"/i);
+
+    const loopbackEnv = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+        TRUST_PROXY: 'loopback',
+      },
+      () => validateEnvironment(),
+    );
+    expect(loopbackEnv.trustProxy).toBe('loopback');
+
+    const cidrEnv = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+        TRUST_PROXY: '127.0.0.1,10.0.0.0/8',
+      },
+      () => validateEnvironment(),
+    );
+    expect(cidrEnv.trustProxy).toEqual(['127.0.0.1', '10.0.0.0/8']);
+  });
+});

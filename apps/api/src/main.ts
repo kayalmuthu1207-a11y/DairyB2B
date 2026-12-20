@@ -1,13 +1,35 @@
-import { Logger } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { validateEnvironment } from './config/env.validation';
 
 async function bootstrap() {
   const env = validateEnvironment();
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  if (env.trustProxy !== false) {
+    app.set('trust proxy', env.trustProxy);
+  }
+
+  // Disable restrictive API CSP so separate/proxied SPA frontends and file previews continue working,
+  // while keeping nosniff, frameguard, HSTS, referrer-policy, and X-Powered-By removal active.
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
 
   app.setGlobalPrefix('api');
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
   app.enableCors({
     origin: env.corsOrigin,
     credentials: true,

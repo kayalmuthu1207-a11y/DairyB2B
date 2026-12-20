@@ -1,14 +1,23 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
+import { Roles } from '../common/auth.decorators';
+import {
+  AdminCreateCategoryDto,
+  AdminListBusinessesQueryDto,
+  AdminListUsersQueryDto,
+  AdminReviewBusinessDto,
+  AdminUpdateCategoryDto,
+} from './admin.dto';
 import { AdminService } from './admin.service';
 
+@Roles('platform_admin')
 @Controller('admin')
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
   @Get('businesses')
-  async listBusinesses(@Req() req: Request, @Query('status') status?: string, @Query('type') type?: string) {
-    return this.adminService.listBusinesses(req, status, type);
+  async listBusinesses(@Req() req: Request, @Query() query: AdminListBusinessesQueryDto) {
+    return this.adminService.listBusinesses(req, query.status, query.type);
   }
 
   @Get('businesses/:id')
@@ -17,23 +26,28 @@ export class AdminController {
   }
 
   @Post('businesses/:id/approve')
-  async approveBusiness(@Req() req: Request, @Param('id') id: string, @Body() body: any) {
+  async approveBusiness(@Req() req: Request, @Param('id') id: string, @Body() body: AdminReviewBusinessDto) {
     return this.adminService.updateBusinessStatus(req, id, 'approved', body?.reviewNote);
   }
 
   @Post('businesses/:id/reject')
-  async rejectBusiness(@Req() req: Request, @Param('id') id: string, @Body() body: any) {
+  async rejectBusiness(@Req() req: Request, @Param('id') id: string, @Body() body: AdminReviewBusinessDto) {
     return this.adminService.updateBusinessStatus(req, id, 'rejected', body?.reviewNote);
   }
 
   @Post('businesses/:id/suspend')
-  async suspendBusiness(@Req() req: Request, @Param('id') id: string, @Body() body: any) {
+  async suspendBusiness(@Req() req: Request, @Param('id') id: string, @Body() body: AdminReviewBusinessDto) {
     return this.adminService.updateBusinessStatus(req, id, 'suspended', body?.reviewNote);
   }
 
   @Post('businesses/:id/reactivate')
-  async reactivateBusiness(@Req() req: Request, @Param('id') id: string, @Body() body: any) {
+  async reactivateBusiness(@Req() req: Request, @Param('id') id: string, @Body() body: AdminReviewBusinessDto) {
     return this.adminService.updateBusinessStatus(req, id, 'approved', body?.reviewNote);
+  }
+
+  @Get('users')
+  async listUsers(@Req() req: Request, @Query() query: AdminListUsersQueryDto) {
+    return this.adminService.listUsers(req, query);
   }
 
   @Post('users/:id/disable')
@@ -46,18 +60,23 @@ export class AdminController {
     return this.adminService.enableUser(req, id);
   }
 
+  @Get('activity')
+  async getActivity(@Req() req: Request) {
+    return this.adminService.getActivity(req);
+  }
+
   @Get('categories')
-  async getCategories(@Req() req: Request) {
+  async listCategories(@Req() req: Request) {
     return this.adminService.listCategories(req);
   }
 
   @Post('categories')
-  async createCategory(@Req() req: Request, @Body() body: any) {
+  async createCategory(@Req() req: Request, @Body() body: AdminCreateCategoryDto) {
     return this.adminService.createCategory(req, body);
   }
 
   @Patch('categories/:id')
-  async updateCategory(@Req() req: Request, @Param('id') id: string, @Body() body: any) {
+  async updateCategory(@Req() req: Request, @Param('id') id: string, @Body() body: AdminUpdateCategoryDto) {
     return this.adminService.updateCategory(req, id, body);
   }
 }

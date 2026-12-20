@@ -7,6 +7,8 @@
     "start": "node dist/main.js",
     "build": "nest build",
     "lint": "eslint \"src/**/*.ts\" --max-warnings 0",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev --name init",
     "prisma:deploy": "prisma migrate deploy"
@@ -20,6 +22,7 @@
     "argon2": "^0.45.2",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.0",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "reflect-metadata": "^0.2.1",
     "rxjs": "^7.6.2"
@@ -28,6 +31,7 @@
     "@eslint/js": "^9.17.0",
     "@nestjs/cli": "^12.0.12",
     "@nestjs/schematics": "^12.0.13",
+    "@nestjs/testing": "^12.4.0",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^24.0.0",
@@ -35,6 +39,7 @@
     "eslint-config-prettier": "^10.1.8",
     "prisma": "^5.20.0",
     "typescript": "^6.0.0",
-    "typescript-eslint": "^8.72.1"
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^2.1.9"
   }
 }

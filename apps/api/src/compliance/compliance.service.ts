@@ -1,0 +1,361 @@
+import { Injectable } from '@nestjs/common';
+import { ComplianceStatus, FssaiLicenceType } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { AccessService } from '../common/access.service';
+import { isNonEmptyString, throwApiError } from '../common/errors';
+import { resolveContainedUploadPath, validateAndDecodeUpload } from '../common/upload.security';
+import { PrismaService } from '../prisma/prisma.service';
+
+const COMPLIANCE_UPLOAD_DIR = resolve(process.cwd(), 'uploads', 'compliance');
+
+function parseDateOnly(value: unknown, field: string): Date {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    throwApiError(400, 'validation_failed', `${field} must be a YYYY-MM-DD date.`);
+  }
+  const parsed = new Date(`${value.trim()}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime())) {
+    throwApiError(400, 'validation_failed', `${field} is not a valid date.`);
+  }
+  return parsed;
+}
+
+function getEffectiveStatus(record: { status: ComplianceStatus; expiryDate: Date }): ComplianceStatus {
+  const today = new Date();
+  const todayUtcDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  if (record.status === 'verified' && record.expiryDate < todayUtcDate) {
+    return 'expired';
+  }
+  return record.status;
+}
+
+@Injectable()
+export class ComplianceService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly accessService: AccessService,
+  ) {}
+
+  private serializeRecord(record: any) {
+    const effectiveStatus = getEffectiveStatus(record);
+    return {
+      ...record,
+      status: effectiveStatus,
+      validFrom: record.validFrom instanceof Date ? record.validFrom.toISOString().slice(0, 10) : record.validFrom,
+      expiryDate: record.expiryDate instanceof Date ? record.expiryDate.toISOString().slice(0, 10) : record.expiryDate,
+      governmentRegistryVerified: false,
+      verificationMethod: 'manual_admin_review',
+    };
+  }
+
+  async listBusinessCompliance(req: any) {
+    const user = await this.accessService.requireUser(req);
+    const business = await this.accessService.requireBusiness(user);
+
+    const records = await this.prisma.complianceRecord.findMany({
+      where: { businessId: business.id },
+      include: {
+        submittedBy: { select: { id: true, fullName: true, email: true } },
+        reviewedBy: { select: { id: true, fullName: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return records.map((record) => this.serializeRecord(record));
+  }
+
+  async createComplianceRecord(req: any, input: any) {
+    const user = await this.accessService.requireUser(req);
+    const business = await this.accessService.requireBusiness(user);
+
+    if (user.role !== 'manufacturer_owner' && user.role !== 'retailer_owner') {
+      throwApiError(403, 'owner_only', 'Only a business owner can submit compliance records.');
+    }
+
+    const fssaiNumber = String(input?.fssaiNumber ?? '').trim();
+    if (!isNonEmptyString(fssaiNumber, 6, 32)) {
+      throwApiError(400, 'validation_failed', 'FSSAI licence number must be 6 to 32 characters.');
+    }
+
+    const licenceType = String(input?.licenceType ?? '') as FssaiLicenceType;
+    if (!['basic_registration', 'state_licence', 'central_licence'].includes(licenceType)) {
+      throwApiError(400, 'validation_failed', 'licenceType must be basic_registration, state_licence, or central_licence.');
+    }
+
+    const validFrom = parseDateOnly(input?.validFrom, 'validFrom');
+    const expiryDate = parseDateOnly(input?.expiryDate, 'expiryDate');
+    if (expiryDate <= validFrom) {
+      throwApiError(400, 'validation_failed', 'expiryDate must be after validFrom.');
+    }
+
+    const gstin = input?.gstin ? String(input.gstin).trim() : null;
+    if (gstin && gstin.length > 20) {
+      throwApiError(400, 'validation_failed', 'GSTIN must be at most 20 characters.');
+    }
+
+    const documentReference = input?.documentReference ? String(input.documentReference).trim() : null;
+    if (documentReference && documentReference.length > 300) {
+      throwApiError(400, 'validation_failed', 'Document reference must be at most 300 characters.');
+    }
+
+    // Never auto-verify when a number is entered. Always starts in pending.
+    const record = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.complianceRecord.create({
+        data: {
+          businessId: business.id,
+          fssaiNumber,
+          licenceType,
+          validFrom,
+          expiryDate,
+          gstin,
+          documentReference,
+          status: 'pending',
+          submittedByUserId: user.id,
+        },
+        include: {
+          submittedBy: { select: { id: true, fullName: true, email: true } },
+          reviewedBy: { select: { id: true, fullName: true, email: true } },
+        },
+      });
+
+      await tx.business.update({
+        where: { id: business.id },
+        data: {
+          fssaiNumber,
+          ...(gstin !== null ? { gstin } : {}),
+        },
+      });
+
+      await this.accessService.writeAuditLog(tx, {
+        actorUserId: user.id,
+        businessId: business.id,
+        entityType: 'compliance_record',
+        entityId: created.id,
+        action: 'compliance_submitted',
+        metadata: { fssaiNumber, licenceType, status: 'pending' },
+      });
+
+      return created;
+    });
+
+    return this.serializeRecord(record);
+  }
+
+  async attachDocument(
+    req: any,
+    recordId: string,
+    file?: { originalname: string; mimetype: string; buffer: Buffer },
+    body?: any,
+  ) {
+    const user = await this.accessService.requireUser(req);
+    const business = await this.accessService.requireBusiness(user);
+
+    if (user.role !== 'manufacturer_owner' && user.role !== 'retailer_owner') {
+      throwApiError(403, 'owner_only', 'Only a business owner can upload compliance documents.');
+    }
+
+    const existing = await this.prisma.complianceRecord.findFirst({
+      where: { id: recordId, businessId: business.id },
+    });
+    if (!existing) {
+      throwApiError(404, 'compliance_record_not_found', 'Compliance record not found.');
+    }
+
+    const validated = validateAndDecodeUpload({
+      file,
+      body,
+      defaultBaseName: 'compliance-document',
+    });
+
+    await mkdir(COMPLIANCE_UPLOAD_DIR, { recursive: true });
+    const storageKey = `${existing.id}-${randomUUID()}.${validated.extension}`;
+    const targetPath = resolveContainedUploadPath(COMPLIANCE_UPLOAD_DIR, storageKey);
+    await writeFile(targetPath, validated.buffer);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const resetForReReview = existing.status !== 'pending';
+      const saved = await tx.complianceRecord.update({
+        where: { id: existing.id },
+        data: {
+          documentFileName: validated.fileName,
+          documentMimeType: validated.mimeType,
+          documentStorageKey: storageKey,
+          documentByteSize: validated.buffer.byteLength,
+          ...(resetForReReview
+            ? {
+                status: 'pending',
+                reviewedByUserId: null,
+                reviewedAt: null,
+                reviewNotes: null,
+              }
+            : {}),
+        },
+        include: {
+          submittedBy: { select: { id: true, fullName: true, email: true } },
+          reviewedBy: { select: { id: true, fullName: true, email: true } },
+        },
+      });
+
+      await this.accessService.writeAuditLog(tx, {
+        actorUserId: user.id,
+        businessId: business.id,
+        entityType: 'compliance_record',
+        entityId: existing.id,
+        action: 'compliance_document_uploaded',
+        metadata: {
+          documentFileName: validated.fileName,
+          documentMimeType: validated.mimeType,
+          byteSize: validated.buffer.byteLength,
+        },
+      });
+
+      return saved;
+    });
+
+    if (existing.documentStorageKey && existing.documentStorageKey !== storageKey) {
+      const oldPath = resolveContainedUploadPath(COMPLIANCE_UPLOAD_DIR, existing.documentStorageKey);
+      await unlink(oldPath).catch(() => undefined);
+    }
+
+    return this.serializeRecord(updated);
+  }
+
+  async getDocumentFile(req: any, recordId: string) {
+    const user = await this.accessService.requireUser(req);
+    const record = await this.prisma.complianceRecord.findUnique({
+      where: { id: recordId },
+    });
+    if (!record || !record.documentStorageKey) {
+      throwApiError(404, 'compliance_document_not_found', 'Compliance document not found.');
+    }
+
+    if (user.role !== 'platform_admin' && record.businessId !== user.businessId) {
+      throwApiError(404, 'compliance_document_not_found', 'Compliance document not found.');
+    }
+
+    const filePath = resolveContainedUploadPath(COMPLIANCE_UPLOAD_DIR, record.documentStorageKey);
+    const content = await readFile(filePath).catch(() => null);
+    if (!content) {
+      throwApiError(404, 'compliance_document_not_found', 'Document file could not be located on disk.');
+    }
+
+    return {
+      buffer: content,
+      fileName: record.documentFileName ?? 'compliance-document',
+      mimeType: record.documentMimeType ?? 'application/octet-stream',
+    };
+  }
+
+  async adminListCompliance(req: any, status?: string, businessId?: string) {
+    const user = await this.accessService.requireUser(req);
+    if (user.role !== 'platform_admin') {
+      throwApiError(403, 'admin_only', 'Platform administrator access required.');
+    }
+
+    const records = await this.prisma.complianceRecord.findMany({
+      where: {
+        ...(businessId ? { businessId } : {}),
+        ...(status && status !== 'expired' ? { status: status as ComplianceStatus } : {}),
+      },
+      include: {
+        business: {
+          select: {
+            id: true,
+            displayName: true,
+            legalName: true,
+            type: true,
+            status: true,
+            gstin: true,
+          },
+        },
+        submittedBy: { select: { id: true, fullName: true, email: true } },
+        reviewedBy: { select: { id: true, fullName: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const serialized = records.map((record) => this.serializeRecord(record));
+    if (status === 'expired') {
+      return serialized.filter((record) => record.status === 'expired');
+    }
+    return serialized;
+  }
+
+  async adminReviewCompliance(req: any, recordId: string, input: any) {
+    const admin = await this.accessService.requireUser(req);
+    if (admin.role !== 'platform_admin') {
+      throwApiError(403, 'admin_only', 'Only platform administrators can review compliance records.');
+    }
+
+    const nextStatus = String(input?.status ?? '') as ComplianceStatus;
+    if (!['verified', 'rejected', 'expired'].includes(nextStatus)) {
+      throwApiError(400, 'validation_failed', 'status must be verified, rejected, or expired.');
+    }
+
+    const reviewNotes = String(input?.reviewNotes ?? '').trim();
+    if (!isNonEmptyString(reviewNotes, 3, 1000)) {
+      throwApiError(400, 'validation_failed', 'reviewNotes (3-1000 characters) is required when reviewing compliance.');
+    }
+
+    const existing = await this.prisma.complianceRecord.findUnique({
+      where: { id: recordId },
+      include: { business: true },
+    });
+    if (!existing) {
+      throwApiError(404, 'compliance_record_not_found', 'Compliance record not found.');
+    }
+
+    const today = new Date();
+    const todayUtcDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+    if (nextStatus === 'verified' && existing.expiryDate < todayUtcDate) {
+      throwApiError(409, 'compliance_expired', 'Cannot verify an FSSAI record whose expiry date has already passed.');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.complianceRecord.update({
+        where: { id: existing.id },
+        data: {
+          status: nextStatus,
+          reviewNotes,
+          reviewedByUserId: admin.id,
+          reviewedAt: new Date(),
+        },
+        include: {
+          business: {
+            select: {
+              id: true,
+              displayName: true,
+              legalName: true,
+              type: true,
+              status: true,
+            },
+          },
+          submittedBy: { select: { id: true, fullName: true, email: true } },
+          reviewedBy: { select: { id: true, fullName: true, email: true } },
+        },
+      });
+
+      await this.accessService.writeAuditLog(tx, {
+        actorUserId: admin.id,
+        businessId: existing.businessId,
+        entityType: 'compliance_record',
+        entityId: existing.id,
+        action: `compliance_${nextStatus}`,
+        metadata: { fssaiNumber: existing.fssaiNumber, reviewNotes },
+      });
+
+      await this.accessService.notifyBusinessOwners(tx, existing.businessId, {
+        type: 'compliance_reviewed',
+        title: `Compliance record marked ${nextStatus}`,
+        body: `Your FSSAI record (${existing.fssaiNumber}) was reviewed: ${reviewNotes}`,
+        entityType: 'compliance_record',
+        entityId: existing.id,
+      });
+
+      return saved;
+    });
+
+    return this.serializeRecord(updated);
+  }
+}

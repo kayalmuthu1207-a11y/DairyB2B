@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" role="img" aria-label="FreshFields Dairy Classic Chilled Buttermilk">
+  <rect width="600" height="600" fill="#f5faf9"/>
+  <ellipse cx="300" cy="520" rx="115" ry="18" fill="#0f766e" opacity="0.14"/>
+  <rect x="200" y="130" width="200" height="378" rx="14" fill="#ffffff" stroke="#b2dfd7" stroke-width="2.5"/>
+  <rect x="200" y="130" width="200" height="86" rx="14" fill="#0f766e"/>
+  <rect x="200" y="192" width="200" height="24" fill="#0f766e"/>
+  <text x="300" y="168" text-anchor="middle" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="800">FRESHFIELDS</text>
+  <text x="300" y="192" text-anchor="middle" fill="#ccfbf1" font-family="Inter, Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="1.4">DAIRY CO-OP</text>
+  <text x="300" y="268" text-anchor="middle" fill="#0f172a" font-family="Inter, Arial, sans-serif" font-size="24" font-weight="800">Classic Chilled</text>
+  <text x="300" y="298" text-anchor="middle" fill="#0f766e" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="700">Buttermilk</text>
+  <circle cx="300" cy="374" r="46" fill="#f0fdfa" stroke="#5eead4" stroke-width="2"/>
+  <path d="M278 360 h44 l-6 42 h-32 Z" fill="#0f766e" opacity="0.18" stroke="#0f766e" stroke-width="2"/>
+  <text x="224" y="476" fill="#334155" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700">200 ml Tetra Pack</text>
+  <rect x="364" y="462" width="18" height="18" rx="2" fill="#fff" stroke="#15803d" stroke-width="1.8"/>
+  <circle cx="373" cy="471" r="4.5" fill="#15803d"/>
+</svg>

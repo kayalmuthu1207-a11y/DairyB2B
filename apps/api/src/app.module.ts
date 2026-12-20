@@ -6,6 +6,15 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { BusinessModule } from './business/business.module';
+import { CatalogModule } from './catalog/catalog.module';
+import { CommonModule } from './common/common.module';
+import { ComplaintsModule } from './complaints/complaints.module';
+import { ComplianceModule } from './compliance/compliance.module';
+import { DeliveryModule } from './delivery/delivery.module';
+import { InventoryModule } from './inventory/inventory.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { OrdersModule } from './orders/orders.module';
+import { PaymentsModule } from './payments/payments.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -16,7 +25,16 @@ import { PrismaModule } from './prisma/prisma.module';
     }),
     PrismaModule,
     AuthModule,
+    CommonModule,
     BusinessModule,
+    ComplianceModule,
+    CatalogModule,
+    InventoryModule,
+    DeliveryModule,
+    PaymentsModule,
+    OrdersModule,
+    ComplaintsModule,
+    NotificationsModule,
     AdminModule,
   ],
   controllers: [AppController],
