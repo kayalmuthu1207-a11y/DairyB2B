@@ -9,6 +9,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -314,8 +315,11 @@ export class CreateStaffDto {
   phone?: string | null;
 
   @IsString()
-  @MinLength(8, { message: 'initialPassword must be between 8 and 72 characters.' })
-  @MaxLength(72, { message: 'initialPassword must be between 8 and 72 characters.' })
+  @MinLength(12, { message: 'initialPassword must be between 12 and 72 characters.' })
+  @MaxLength(72, { message: 'initialPassword must be between 12 and 72 characters.' })
+  @Matches(/^(?=.*[A-Za-z])(?=.*[0-9]).+$/, {
+    message: 'initialPassword must contain at least one letter and one number.',
+  })
   initialPassword!: string;
 
   @IsArray()

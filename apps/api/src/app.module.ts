@@ -12,6 +12,7 @@ import { ComplaintsModule } from './complaints/complaints.module';
 import { ComplianceModule } from './compliance/compliance.module';
 import { DeliveryModule } from './delivery/delivery.module';
 import { InventoryModule } from './inventory/inventory.module';
+import { MailerModule } from './mailer/mailer.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
@@ -24,6 +25,7 @@ import { PrismaModule } from './prisma/prisma.module';
       envFilePath: [resolve(process.cwd(), '.env'), resolve(process.cwd(), '../../.env')],
     }),
     PrismaModule,
+    MailerModule,
     AuthModule,
     CommonModule,
     BusinessModule,

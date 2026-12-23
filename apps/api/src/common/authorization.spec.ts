@@ -21,6 +21,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     role: 'manufacturer_owner',
     businessId: 'mfg-biz-1',
     mustChangePassword: false,
+    emailVerifiedAt: null,
     status: 'active',
     createdAt: new Date(),
     updatedAt: new Date(),

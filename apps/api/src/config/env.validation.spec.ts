@@ -168,4 +168,110 @@ describe('validateEnvironment', () => {
     );
     expect(cidrEnv.trustProxy).toEqual(['127.0.0.1', '10.0.0.0/8']);
   });
+
+  it('validates MAILER_MODE, APP_BASE_URL, and SMTP configuration safely', () => {
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'development',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          MAILER_MODE: 'carrier_pigeon',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/MAILER_MODE must be one of/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'development',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          MAILER_MODE: 'smtp',
+          SMTP_HOST: '',
+          SMTP_PORT: '587',
+          EMAIL_FROM: 'noreply@dairylink.local',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/SMTP_HOST is required/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'development',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          MAILER_MODE: 'smtp',
+          SMTP_HOST: 'localhost',
+          SMTP_PORT: '1025',
+          EMAIL_FROM: 'noreply@dairylink.local',
+          SMTP_USER: 'smtp-user-only',
+          SMTP_PASSWORD: '',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/SMTP_USER and SMTP_PASSWORD/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          APP_BASE_URL: 'http://insecure.example.com',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/APP_BASE_URL must use https:\/\/ in production/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          MAILER_MODE: 'smtp',
+          APP_BASE_URL: 'https://dairylink.example.com',
+          EMAIL_FROM: 'noreply@dairylink.example.com',
+          SMTP_HOST: 'smtp.example.com',
+          SMTP_PORT: '587',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/SMTP_USER and SMTP_PASSWORD are required when MAILER_MODE=smtp in production/i);
+
+    const validProdSmtp = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+        MAILER_MODE: 'smtp',
+        APP_BASE_URL: 'https://dairylink.example.com/',
+        EMAIL_FROM: 'DairyLink <noreply@dairylink.example.com>',
+        SMTP_HOST: 'smtp.example.com',
+        SMTP_PORT: '587',
+        SMTP_USER: 'mailer-user',
+        SMTP_PASSWORD: 'SyntheticSmtpPassValue1',
+      },
+      () => validateEnvironment(),
+    );
+    expect(validProdSmtp.mailer).toEqual({
+      mode: 'smtp',
+      appBaseUrl: 'https://dairylink.example.com',
+      emailFrom: 'DairyLink <noreply@dairylink.example.com>',
+      smtpHost: 'smtp.example.com',
+      smtpPort: 587,
+      smtpSecure: false,
+      smtpUser: 'mailer-user',
+      smtpPassword: 'SyntheticSmtpPassValue1',
+    });
+  });
 });

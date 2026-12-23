@@ -153,6 +153,11 @@ enum EmailDeliveryStatus {
   failed
 }
 
+enum AuthActionTokenPurpose {
+  password_reset
+  email_verification
+}
+
 model HealthCheck {
   id        String   @id @default(cuid())
   status    String
@@ -190,11 +195,13 @@ model User {
   role                  UserRole
   businessId            String?
   mustChangePassword    Boolean              @default(false)
+  emailVerifiedAt       DateTime?
   status                UserStatus           @default(active)
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
   business              Business?            @relation("BusinessUsers", fields: [businessId], references: [id])
   refreshTokens         RefreshToken[]
+  actionTokens          AuthActionToken[]
   assignments           StaffAssignment[]
   createdBusinesses     Business[]           @relation("BusinessCreatedBy")
   reviewedBusinesses    Business[]           @relation("BusinessReviewedBy")
@@ -227,6 +234,21 @@ model RefreshToken {
   replacedIn   RefreshToken[] @relation("RefreshTokenRotation")
 
   @@index([userId])
+}
+
+model AuthActionToken {
+  id        String                 @id @default(uuid())
+  userId    String
+  purpose   AuthActionTokenPurpose
+  tokenHash String                 @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  revokedAt DateTime?
+  createdAt DateTime               @default(now())
+  user      User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, expiresAt])
+  @@index([expiresAt])
 }
 
 model Business {

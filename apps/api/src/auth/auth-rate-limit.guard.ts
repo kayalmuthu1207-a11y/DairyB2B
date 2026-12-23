@@ -30,12 +30,13 @@ const MAX_BUCKETS = 10_000;
 
 @Injectable()
 export class AuthRateLimitGuard implements CanActivate {
+  protected readonly maxBuckets: number = MAX_BUCKETS;
   private readonly buckets = new Map<string, RateBucket>();
 
   constructor(private readonly reflector: Reflector) {}
 
   private pruneExpired(now: number) {
-    if (this.buckets.size < MAX_BUCKETS) {
+    if (this.buckets.size < this.maxBuckets) {
       return;
     }
     for (const [key, bucket] of this.buckets.entries()) {
@@ -43,8 +44,11 @@ export class AuthRateLimitGuard implements CanActivate {
         this.buckets.delete(key);
       }
     }
-    if (this.buckets.size >= MAX_BUCKETS) {
-      this.buckets.clear();
+    for (const oldestKey of this.buckets.keys()) {
+      if (this.buckets.size < this.maxBuckets) {
+        break;
+      }
+      this.buckets.delete(oldestKey);
     }
   }
 
@@ -69,13 +73,19 @@ export class AuthRateLimitGuard implements CanActivate {
     const bucketKey = rawEmail ? `${config.action}:${ip}:${rawEmail}` : `${config.action}:${ip}`;
 
     const now = Date.now();
-    this.pruneExpired(now);
-
     const existing = this.buckets.get(bucketKey);
     if (!existing || existing.resetAt <= now) {
+      if (existing) {
+        this.buckets.delete(bucketKey);
+      }
+      this.pruneExpired(now);
       this.buckets.set(bucketKey, { count: 1, resetAt: now + config.windowMs });
       return true;
     }
+
+    // Refresh insertion order so active buckets stay at the tail (LRU eviction).
+    this.buckets.delete(bucketKey);
+    this.buckets.set(bucketKey, existing);
 
     if (existing.count >= config.limit) {
       const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));

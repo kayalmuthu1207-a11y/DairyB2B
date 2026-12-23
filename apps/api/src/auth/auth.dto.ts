@@ -72,3 +72,41 @@ export class ChangePasswordDto {
   })
   newPassword!: string;
 }
+
+export class ForgotPasswordDto {
+  @Transform(trimString)
+  @IsEmail({}, { message: 'email must be a valid email address.' })
+  @MaxLength(254)
+  email!: string;
+}
+
+export class ResetPasswordDto {
+  @Transform(trimString)
+  @IsString()
+  @IsNotEmpty({ message: 'Reset token is required.' })
+  @MaxLength(256)
+  token!: string;
+
+  @IsString()
+  @MinLength(12, { message: 'newPassword must be between 12 and 72 characters' })
+  @MaxLength(72, { message: 'newPassword must be between 12 and 72 characters' })
+  @Matches(/^(?=.*[A-Za-z])(?=.*[0-9]).+$/, {
+    message: 'newPassword must contain at least one letter and one number',
+  })
+  newPassword!: string;
+}
+
+export class VerifyEmailDto {
+  @Transform(trimString)
+  @IsString()
+  @IsNotEmpty({ message: 'Verification token is required.' })
+  @MaxLength(256)
+  token!: string;
+}
+
+export class ResendVerificationDto {
+  @Transform(trimString)
+  @IsEmail({}, { message: 'email must be a valid email address.' })
+  @MaxLength(254)
+  email!: string;
+}

@@ -5,6 +5,7 @@ import { expect } from 'vitest';
 import { AuthService } from '../auth/auth.service';
 import { AccessService } from '../common/access.service';
 import { DeliveryProviderRegistry } from '../delivery/delivery.provider';
+import { MailerService } from '../mailer/mailer.service';
 import { OrdersService } from '../orders/orders.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -71,14 +72,17 @@ export function createQaServices(prisma: PrismaService) {
     JWT_REFRESH_SECRET: qaEnv.jwtRefreshSecret,
     NODE_ENV: 'test',
     COOKIE_SAME_SITE: 'lax',
+    MAILER_MODE: 'disabled',
+    APP_BASE_URL: 'http://localhost:5173',
   });
-  const authService = new AuthService(prisma, config);
+  const mailerService = new MailerService(config);
+  const authService = new AuthService(prisma, config, mailerService);
   const accessService = new AccessService(prisma, authService);
   const paymentsService = new PaymentsService(prisma, accessService);
   const deliveryProviders = new DeliveryProviderRegistry();
   const ordersService = new OrdersService(prisma, accessService, paymentsService, deliveryProviders);
 
-  return { authService, accessService, paymentsService, ordersService };
+  return { authService, accessService, mailerService, paymentsService, ordersService };
 }
 
 export interface QaCleanupTracker {
@@ -129,6 +133,7 @@ export async function cleanupQaRecords(prisma: PrismaService, tracker: QaCleanup
     await prisma.cartItem.deleteMany({ where: { cart: { userId: { in: userIds } } } });
     await prisma.cart.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
+    await prisma.authActionToken.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.refreshToken.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.staffAssignment.deleteMany({ where: { userId: { in: userIds } } });
   }

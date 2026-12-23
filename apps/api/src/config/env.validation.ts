@@ -1,5 +1,17 @@
 export type CookieSameSite = 'lax' | 'strict' | 'none';
 export type TrustProxySetting = false | number | string | string[];
+export type MailerMode = 'smtp' | 'log' | 'disabled';
+
+export interface MailerEnv {
+  mode: MailerMode;
+  appBaseUrl: string;
+  emailFrom: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser: string;
+  smtpPassword: string;
+}
 
 export interface AppEnv {
   nodeEnv: string;
@@ -13,6 +25,7 @@ export interface AppEnv {
   cookieSecure: boolean;
   cookieSameSite: CookieSameSite;
   trustProxy: TrustProxySetting;
+  mailer: MailerEnv;
 }
 
 const requiredEnvKeys = [
@@ -122,6 +135,98 @@ function parseCookieSameSite(): CookieSameSite {
   throw new Error('COOKIE_SAME_SITE must be one of "lax", "strict", or "none".');
 }
 
+export function isValidEmailFrom(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const bracketMatch = trimmed.match(/^.+<([^<>]+)>$/);
+  const addr = (bracketMatch ? bracketMatch[1] : trimmed).trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr);
+}
+
+export function validateMailerEnvironment(nodeEnv: string, corsOrigin: string): MailerEnv {
+  const rawMode = process.env.MAILER_MODE?.trim().toLowerCase();
+  let mode: MailerMode = 'disabled';
+  if (rawMode) {
+    if (rawMode !== 'smtp' && rawMode !== 'log' && rawMode !== 'disabled') {
+      throw new Error('MAILER_MODE must be one of "smtp", "log", or "disabled".');
+    }
+    mode = rawMode;
+  }
+
+  const explicitAppBaseUrl = process.env.APP_BASE_URL?.trim();
+  if (nodeEnv === 'production' && mode === 'smtp' && !explicitAppBaseUrl) {
+    throw new Error('APP_BASE_URL is required when MAILER_MODE=smtp in production.');
+  }
+
+  const candidateBaseUrl = explicitAppBaseUrl || corsOrigin.trim();
+  let parsedBaseUrl: URL;
+  try {
+    parsedBaseUrl = new URL(candidateBaseUrl);
+  } catch {
+    throw new Error('APP_BASE_URL must be a valid HTTP or HTTPS URL.');
+  }
+  if (parsedBaseUrl.protocol !== 'http:' && parsedBaseUrl.protocol !== 'https:') {
+    throw new Error('APP_BASE_URL must use http:// or https://.');
+  }
+  if (nodeEnv === 'production' && parsedBaseUrl.protocol !== 'https:') {
+    throw new Error('APP_BASE_URL must use https:// in production.');
+  }
+  const appBaseUrl = parsedBaseUrl.toString().replace(/\/+$/, '');
+
+  const rawPort = process.env.SMTP_PORT?.trim();
+  let smtpPort = 1025;
+  if (rawPort) {
+    smtpPort = Number(rawPort);
+    if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+      throw new Error('SMTP_PORT must be a valid TCP port number between 1 and 65535.');
+    }
+  } else if (mode === 'smtp') {
+    throw new Error('SMTP_PORT is required when MAILER_MODE=smtp.');
+  }
+
+  const rawSecure = process.env.SMTP_SECURE?.trim().toLowerCase();
+  let smtpSecure = smtpPort === 465;
+  if (rawSecure === 'true') {
+    smtpSecure = true;
+  } else if (rawSecure === 'false') {
+    smtpSecure = false;
+  } else if (rawSecure !== undefined && rawSecure !== '') {
+    throw new Error('SMTP_SECURE must be either "true" or "false" when specified.');
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim() ?? '';
+  const emailFrom = process.env.EMAIL_FROM?.trim() ?? '';
+  const smtpUser = process.env.SMTP_USER?.trim() ?? '';
+  const smtpPassword = process.env.SMTP_PASSWORD ?? '';
+
+  if ((smtpUser && !smtpPassword.trim()) || (!smtpUser && smtpPassword.trim())) {
+    throw new Error('SMTP_USER and SMTP_PASSWORD must both be set when configuring SMTP authentication.');
+  }
+
+  if (mode === 'smtp') {
+    if (!smtpHost) {
+      throw new Error('SMTP_HOST is required when MAILER_MODE=smtp.');
+    }
+    if (!isValidEmailFrom(emailFrom)) {
+      throw new Error('EMAIL_FROM must be a valid email address when MAILER_MODE=smtp.');
+    }
+    if (nodeEnv === 'production' && (!smtpUser || !smtpPassword.trim())) {
+      throw new Error('SMTP_USER and SMTP_PASSWORD are required when MAILER_MODE=smtp in production.');
+    }
+  }
+
+  return {
+    mode,
+    appBaseUrl,
+    emailFrom,
+    smtpHost,
+    smtpPort,
+    smtpSecure,
+    smtpUser,
+    smtpPassword,
+  };
+}
+
 export function validateEnvironment(): AppEnv {
   const missing = requiredEnvKeys.filter((key) => !process.env[key]?.trim());
 
@@ -150,6 +255,7 @@ export function validateEnvironment(): AppEnv {
   }
 
   const trustProxy = parseTrustProxy();
+  const mailer = validateMailerEnvironment(nodeEnv, process.env.CORS_ORIGIN!);
 
   return {
     nodeEnv,
@@ -163,5 +269,6 @@ export function validateEnvironment(): AppEnv {
     cookieSecure,
     cookieSameSite,
     trustProxy,
+    mailer,
   };
 }

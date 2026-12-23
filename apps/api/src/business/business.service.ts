@@ -621,8 +621,17 @@ export class BusinessService {
     const email = String(input?.email ?? '').trim().toLowerCase();
     const fullName = String(input?.fullName ?? '').trim();
     const initialPassword = String(input?.initialPassword ?? '');
-    if (!email || !fullName || initialPassword.length < 8 || initialPassword.length > 72) {
-      throw new BadRequestException('valid email, fullName, and initialPassword (8-72 characters) are required');
+    if (
+      !email ||
+      !fullName ||
+      initialPassword.length < 12 ||
+      initialPassword.length > 72 ||
+      !/[A-Za-z]/.test(initialPassword) ||
+      !/[0-9]/.test(initialPassword)
+    ) {
+      throw new BadRequestException(
+        'valid email, fullName, and initialPassword (12-72 characters with at least one letter and one number) are required',
+      );
     }
 
     const existing = await this.prisma.user.findUnique({

@@ -465,7 +465,16 @@ export function LiveTeamStaffPanel({
             </label>
             <label className="form-field">
               <span>Temporary password</span>
-              <input name="initialPassword" type="password" minLength={8} maxLength={72} required />
+              <input
+                name="initialPassword"
+                type="password"
+                minLength={12}
+                maxLength={72}
+                pattern="(?=.*[A-Za-z])(?=.*[0-9]).{12,72}"
+                title="Use 12 to 72 characters, including at least one letter and one number."
+                required
+              />
+              <small>12–72 characters, with at least one letter and one number.</small>
             </label>
             <div className="admin-checkbox-group">
               <span className="meta-label">

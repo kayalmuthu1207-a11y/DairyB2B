@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminWorkspacePanel } from './components/AdminPanels';
+import { EmailVerificationBanner, SessionLogoutActions } from './components/AuthRecoveryPages';
 import { AuthSplitShell, PasswordVisibilityToggle } from './components/AuthShell';
 import {
   LiveManufacturerCreditPanel,
@@ -129,6 +130,56 @@ function roleBelongsToWorkspace(role: AppRole, type: WorkspaceType): boolean {
     : role === 'retailer_owner' || role === 'retailer_staff';
 }
 
+const ALLOWED_INTERNAL_REDIRECT_PATHS = new Set([
+  '/',
+  '/workspace',
+  '/dashboard',
+  '/delivery',
+  '/manufacturer',
+  '/retailer',
+  '/admin',
+]);
+
+function resolveSafePostLoginPath(nextParam: string | null | undefined, role: AppRole): string | null {
+  const defaultWorkspace = workspaceForRole(role);
+  if (!defaultWorkspace) {
+    return null;
+  }
+  const raw = typeof nextParam === 'string' ? nextParam.trim() : '';
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) {
+    return defaultWorkspace;
+  }
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      return defaultWorkspace;
+    }
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw, 'https://dairylink.invalid');
+  } catch {
+    return defaultWorkspace;
+  }
+  if (parsed.origin !== 'https://dairylink.invalid') {
+    return defaultWorkspace;
+  }
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '') || '/';
+  if (!ALLOWED_INTERNAL_REDIRECT_PATHS.has(normalizedPath)) {
+    return defaultWorkspace;
+  }
+  if (normalizedPath === '/admin' && role !== 'platform_admin') {
+    return defaultWorkspace;
+  }
+  if (normalizedPath === '/manufacturer' && !roleBelongsToWorkspace(role, 'manufacturer')) {
+    return defaultWorkspace;
+  }
+  if (normalizedPath === '/retailer' && !roleBelongsToWorkspace(role, 'retailer')) {
+    return defaultWorkspace;
+  }
+  return `${normalizedPath}${parsed.search}${parsed.hash}`;
+}
+
 export function WorkspaceChoicePage() {
   return (
     <div className="portal-page">
@@ -243,7 +294,18 @@ function WorkspaceChoice({
 export function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const searchParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+  const nextParam = searchParams.get('next');
+  const passwordChanged = searchParams.get('passwordChanged') === '1';
+  const sessionExpired = searchParams.get('sessionExpired') === '1';
+  const [feedback, setFeedback] = useState<Feedback | null>(
+    passwordChanged
+      ? { type: 'success', message: 'Password updated. Please sign in with your new password.' }
+      : sessionExpired
+        ? { type: 'error', message: 'Your session expired. Sign in again to continue.' }
+        : null,
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -256,7 +318,7 @@ export function LoginPage() {
         String(formData.get('email') ?? '').trim(),
         String(formData.get('password') ?? ''),
       );
-      const destination = workspaceForRole(session.user.role);
+      const destination = resolveSafePostLoginPath(nextParam, session.user.role);
       if (!destination) {
         await signOut();
         setFeedback({ type: 'error', message: 'This account role does not have a supported workspace yet.' });
@@ -285,7 +347,8 @@ export function LoginPage() {
       headerAction={{ href: '/join', label: 'Create account' }}
       footer={
         <p className="portal-footer">
-          Need an account? <a href="/join">Join DairyLink</a> · <a href="/workspace">Browse workspaces</a>
+          Need an account? <a href="/join">Join DairyLink</a> ·{' '}
+          <a href="/verify-email">Verify email</a> · <a href="/workspace">Browse workspaces</a>
         </p>
       }
     >
@@ -305,6 +368,9 @@ export function LoginPage() {
             />
           </div>
         </label>
+        <div className="auth-inline-links">
+          <a href="/forgot-password">Forgot password?</a>
+        </div>
         {feedback && <p className={`form-feedback ${feedback.type}`} role="alert">{feedback.message}</p>}
         <button type="submit" className="button button-primary button-large registration-submit" disabled={isSubmitting}>
           {isSubmitting ? 'Signing in…' : 'Sign in'}
@@ -480,6 +546,10 @@ export function AdminWorkspacePage() {
     );
   }
 
+  if (sessionQuery.data.user.mustChangePassword) {
+    return <ChangePasswordForm session={sessionQuery.data} />;
+  }
+
   return <AdminWorkspacePanel session={sessionQuery.data} />;
 }
 
@@ -580,8 +650,6 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('Overview');
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [recentOrderNotice, setRecentOrderNotice] = useState<string | null>(null);
-  const [isSigningOut, setIsSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState('');
 
   function navigateSection(nextSection: WorkspaceSection) {
     if (nextSection !== 'My Orders') {
@@ -611,19 +679,6 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
     enabled: !demoMode,
     retry: false,
   });
-
-  async function handleSignOut() {
-    setIsSigningOut(true);
-    setSignOutError('');
-    try {
-      await signOut();
-      queryClient.clear();
-      window.location.assign('/');
-    } catch (error) {
-      setSignOutError(getErrorText(error));
-      setIsSigningOut(false);
-    }
-  }
 
   if (user.mustChangePassword) {
     return <ChangePasswordForm session={session} />;
@@ -1000,10 +1055,10 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
             </span>
           </div>
           <span>{user.email}</span>
-          <button type="button" className="text-button" onClick={handleSignOut} disabled={isSigningOut}>
-            {isSigningOut ? 'Signing out…' : 'Sign out'}
-          </button>
-          {signOutError && <p className="inline-error">{signOutError}</p>}
+          <SessionLogoutActions
+            accessToken={session.accessToken}
+            onSignedOut={() => queryClient.clear()}
+          />
         </div>
       </aside>
 
@@ -1029,6 +1084,7 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
             {business && <span className={`business-status status-${business.status}`}>{formatStatus(business.status)}</span>}
           </div>
         </header>
+        <EmailVerificationBanner user={user} />
         {isDemoRepositoryEnabled() && (
           <div className="demo-mode-banner">
             <strong>Development demo mode</strong>
@@ -1091,14 +1147,12 @@ function ChangePasswordForm({ session }: { session: AuthSession }) {
         method: 'POST',
         body: JSON.stringify({ currentPassword, newPassword }),
       });
-      queryClient.setQueryData(['auth', 'session'], {
-        ...session,
-        user: { ...session.user, mustChangePassword: false },
-      });
-      setFeedback({ type: 'success', message: 'Password updated. Your workspace is ready.' });
+      await signOut().catch(() => undefined);
+      queryClient.clear();
+      setFeedback({ type: 'success', message: 'Password updated. Redirecting to sign in…' });
+      window.location.assign('/login?passwordChanged=1');
     } catch (error) {
       setFeedback({ type: 'error', message: getErrorText(error) });
-    } finally {
       setIsSaving(false);
     }
   }

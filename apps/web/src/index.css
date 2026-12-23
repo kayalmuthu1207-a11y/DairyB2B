@@ -5575,6 +5575,78 @@ summary:focus-visible {
   }
 }
 
+.auth-inline-links {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -6px;
+}
+
+.auth-inline-links a {
+  color: var(--forest);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-inline-links a:hover {
+  text-decoration: underline;
+}
+
+.workspace-user-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.text-button-muted {
+  color: rgba(185, 217, 196, 0.78);
+  font-size: 12px;
+}
+
+.workspace-verify-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--ivory-soft);
+  padding: 12px 16px;
+}
+
+.workspace-verify-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.workspace-verify-copy strong {
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.workspace-verify-copy span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.workspace-verify-feedback {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.workspace-verify-feedback.success {
+  color: var(--forest);
+}
+
+.workspace-verify-feedback.error {
+  color: #b42318;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

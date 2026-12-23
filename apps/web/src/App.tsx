@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AuthSplitShell, PasswordVisibilityToggle } from './components/AuthShell';
+import {
+  ForgotPasswordPage,
+  ResetPasswordPage,
+  VerifyEmailPage,
+} from './components/AuthRecoveryPages';
 import { fetchHealth, registerAccount } from './lib/api';
 import {
   AdminWorkspacePage,
@@ -107,6 +112,18 @@ function App() {
 
   if (route === '/login') {
     return <LoginPage />;
+  }
+
+  if (route === '/forgot-password') {
+    return <ForgotPasswordPage />;
+  }
+
+  if (route === '/reset-password') {
+    return <ResetPasswordPage />;
+  }
+
+  if (route === '/verify-email') {
+    return <VerifyEmailPage />;
   }
 
   if (route === '/workspace') {
@@ -545,7 +562,7 @@ function RegistrationView() {
       });
       setFeedback({
         type: 'success',
-        message: `Your DairyLink account was created for ${account.email}. Business profile setup is not part of this form.`,
+        message: `Your DairyLink account was created for ${account.email}. Check your inbox to verify your email. Business profile setup is not part of this form.`,
         href: role === 'manufacturer_owner' ? '/manufacturer' : '/retailer',
       });
       form.reset();
