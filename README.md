@@ -1,5 +1,7 @@
 # DairyLink
 
+See [Vercel deployment preparation](docs/VERCEL_DEPLOYMENT.md) for hosted PostgreSQL, environment variables and release steps.
+
 This repository contains the initial workspace scaffold for the DairyLink portfolio MVP.
 
 ## Stack

@@ -1,10 +1,46 @@
 generator client {
   provider = "prisma-client-js"
+  // Generate on the build host, including Linux on Vercel.
+  binaryTargets = ["native"]
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+// Private file contents are kept out of business record queries.
+model StoredFile {
+  key       String   @id
+  data      Bytes
+  createdAt DateTime @default(now())
+}
+
+model UploadSession {
+  id        String       @id @default(uuid())
+  userId    String
+  fileName  String
+  mimeType  String
+  byteSize  Int
+  expiresAt DateTime
+  parts     UploadPart[]
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model UploadPart {
+  sessionId String
+  index     Int
+  data      Bytes
+  session   UploadSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  @@id([sessionId, index])
+}
+
+model AuthRateBucket {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+  @@index([expiresAt])
 }
 
 enum UserRole {

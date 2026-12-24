@@ -44,6 +44,10 @@ export class CreateComplianceRecordDto {
 
 export class AttachComplianceDocumentDto {
   @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  uploadId?: string;
+  @IsOptional()
   @Transform(trimString)
   @IsString()
   @MaxLength(255)

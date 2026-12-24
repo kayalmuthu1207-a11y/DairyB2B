@@ -4,10 +4,13 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { validateEnvironment } from './config/env.validation';
+import { enforceCookieOrigin } from './common/cookie-origin';
 
 async function bootstrap() {
   const env = validateEnvironment();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.useBodyParser('json', { limit: '1mb' });
+  if (env.nodeEnv === 'production') app.use(enforceCookieOrigin(env.corsOrigin));
 
   if (env.trustProxy !== false) {
     app.set('trust proxy', env.trustProxy);

@@ -28,6 +28,10 @@ export class UpdateComplaintDto {
 
 export class AttachComplaintEvidenceDto {
   @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  uploadId?: string;
+  @IsOptional()
   @Transform(trimString)
   @IsString()
   @MaxLength(255)

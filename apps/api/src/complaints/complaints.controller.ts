@@ -13,7 +13,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { Roles } from '../common/auth.decorators';
-import { applySecureDownloadHeaders, MAX_UPLOAD_BYTES } from '../common/upload.security';
+import { applySecureDownloadHeaders, MAX_UPLOAD_BYTES, streamPrivateFile } from '../common/upload.security';
 import {
   AttachComplaintEvidenceDto,
   CreateComplaintDto,
@@ -80,6 +80,6 @@ export class ComplaintsController {
       mimeType: file.contentType,
       fallbackName: 'complaint-evidence',
     });
-    res.send(file.buffer);
+    streamPrivateFile(res, file.buffer);
   }
 }

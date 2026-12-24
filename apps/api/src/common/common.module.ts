@@ -4,12 +4,18 @@ import { AuthModule } from '../auth/auth.module';
 import { AccessService } from './access.service';
 import { ApiExceptionFilter } from './api-exception.filter';
 import { AuthAndRolesGuard } from './auth.guard';
+import { FileStorageService } from './file-storage.service';
+import { UploadsController } from './uploads.controller';
+import { UploadsService } from './uploads.service';
 
 @Global()
 @Module({
   imports: [AuthModule],
+  controllers: [UploadsController],
   providers: [
     AccessService,
+    FileStorageService,
+    UploadsService,
     {
       provide: APP_GUARD,
       useClass: AuthAndRolesGuard,
@@ -19,6 +25,6 @@ import { AuthAndRolesGuard } from './auth.guard';
       useClass: ApiExceptionFilter,
     },
   ],
-  exports: [AccessService],
+  exports: [AccessService, FileStorageService, UploadsService],
 })
 export class CommonModule {}

@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res, UploadedFile, UseI
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { Roles } from '../common/auth.decorators';
-import { applySecureDownloadHeaders, MAX_UPLOAD_BYTES } from '../common/upload.security';
+import { applySecureDownloadHeaders, MAX_UPLOAD_BYTES, streamPrivateFile } from '../common/upload.security';
 import {
   AdminListComplianceQueryDto,
   AdminReviewComplianceDto,
@@ -52,7 +52,7 @@ export class ComplianceController {
       mimeType: file.mimeType,
       fallbackName: 'compliance-document',
     });
-    res.send(file.buffer);
+    streamPrivateFile(res, file.buffer);
   }
 
   @Roles('platform_admin')

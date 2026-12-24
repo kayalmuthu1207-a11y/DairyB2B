@@ -29,7 +29,6 @@ export interface AppEnv {
 }
 
 const requiredEnvKeys = [
-  'PORT',
   'DATABASE_URL',
   'JWT_ACCESS_SECRET',
   'JWT_REFRESH_SECRET',
@@ -237,7 +236,7 @@ export function validateEnvironment(): AppEnv {
   }
 
   const nodeEnv = process.env.NODE_ENV?.trim() || 'development';
-  const port = Number(process.env.PORT);
+  const port = Number(process.env.PORT || '3001');
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be a valid TCP port number between 1 and 65535.');
   }
@@ -250,6 +249,18 @@ export function validateEnvironment(): AppEnv {
 
   const cookieSameSite = parseCookieSameSite();
   const cookieSecure = parseCookieSecure(nodeEnv);
+  if (nodeEnv === 'production') {
+    if (!cookieSecure) throw new Error('COOKIE_SECURE must be true in production.');
+    const origin = new URL(process.env.CORS_ORIGIN!);
+    if (origin.protocol !== 'https:' || origin.origin !== process.env.CORS_ORIGIN ||
+        ['localhost', '127.0.0.1'].includes(origin.hostname)) {
+      throw new Error('CORS_ORIGIN must be an HTTPS origin without a path in production.');
+    }
+    const password = process.env.INITIAL_ADMIN_PASSWORD!;
+    if (password.length < 16 || WEAK_SECRET_FRAGMENTS.some((fragment) => password.toLowerCase().includes(fragment))) {
+      throw new Error('INITIAL_ADMIN_PASSWORD must be a strong unique value of at least 16 characters in production.');
+    }
+  }
   if (cookieSameSite === 'none' && !cookieSecure) {
     throw new Error('COOKIE_SECURE must be true when COOKIE_SAME_SITE is set to "none".');
   }

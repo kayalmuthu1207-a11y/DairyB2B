@@ -8,6 +8,8 @@ import { BusinessService } from '../business/business.service';
 import { ComplaintsService } from '../complaints/complaints.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccessService } from './access.service';
+import { FileStorageService } from './file-storage.service';
+import { UploadsService } from './uploads.service';
 import { ALLOW_PASSWORD_CHANGE_PENDING_KEY, IS_PUBLIC_KEY, ROLES_KEY } from './auth.decorators';
 import { AuthAndRolesGuard } from './auth.guard';
 
@@ -213,7 +215,7 @@ describe('Authorization: Guards, Role Isolation, Business Scoping, and Staff Res
         { provide: AccessService, useValue: accessMock },
         {
           provide: ComplaintsService,
-          useFactory: (p: PrismaService, a: AccessService) => new ComplaintsService(p, a),
+          useFactory: (p: PrismaService, a: AccessService) => new ComplaintsService(p, a, new FileStorageService(p), new UploadsService(p)),
           inject: [PrismaService, AccessService],
         },
       ],

@@ -34,8 +34,9 @@ export class AppService implements OnModuleInit {
     }
 
     const passwordHash = await argon2.hash(password);
-    await this.prisma.user.create({
-      data: {
+    const result = await this.prisma.user.createMany({
+      skipDuplicates: true,
+      data: [{
         email: email.trim().toLowerCase(),
         passwordHash,
         fullName: 'Platform Administrator',
@@ -43,10 +44,10 @@ export class AppService implements OnModuleInit {
         businessId: null,
         mustChangePassword: false,
         status: 'active',
-      },
+      }],
     });
 
-    this.logger.log(`Seeded initial platform administrator: ${email}`);
+    if (result.count) this.logger.log('Initialized the platform administrator.');
   }
 
   async getHealthStatus() {

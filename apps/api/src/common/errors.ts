@@ -3,11 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  HttpException,
   UnauthorizedException,
 } from '@nestjs/common';
 
 export function throwApiError(
-  status: 400 | 401 | 403 | 404 | 409,
+  status: 400 | 401 | 403 | 404 | 409 | 429,
   code: string,
   message: string,
   details: Array<Record<string, unknown>> = [],
@@ -27,6 +28,7 @@ export function throwApiError(
   if (status === 401) throw new UnauthorizedException(payload);
   if (status === 403) throw new ForbiddenException(payload);
   if (status === 404) throw new NotFoundException(payload);
+  if (status === 429) throw new HttpException(payload, 429);
   throw new ConflictException(payload);
 }
 
