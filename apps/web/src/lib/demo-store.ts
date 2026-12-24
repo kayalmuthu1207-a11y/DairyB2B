@@ -216,7 +216,7 @@ export function demoRegister(fullName: string, email: string, password: string, 
 }
 
 export function isDemoRepositoryEnabled(): boolean {
-  return import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE !== 'false';
+  return import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true';
 }
 
 export function demoRequest<T>(path: string, init: RequestInit = {}, accessToken?: string): T {

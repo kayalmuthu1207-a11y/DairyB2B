@@ -114,10 +114,13 @@ export class OrdersService {
     for (const item of rawItems) {
       const variantId = String(item?.variantId ?? '').trim();
       const quantity = Number(item?.quantity);
-      if (!variantId || !Number.isInteger(quantity) || quantity < 1) {
+      if (!variantId || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000) {
         throwApiError(400, 'validation_failed', 'Each cart item requires a valid variantId and positive integer quantity.');
       }
       deduped.set(variantId, (deduped.get(variantId) ?? 0) + quantity);
+      if (deduped.get(variantId)! > 1000000) {
+        throwApiError(400, 'validation_failed', 'Combined quantity per variant cannot exceed 1000000.');
+      }
     }
 
     const variantIds = Array.from(deduped.keys());
@@ -337,6 +340,9 @@ export class OrdersService {
 
     const deliveryChargePaise = deliverySetting.chargePaise;
     const totalPaise = subtotalPaise + deliveryChargePaise;
+    if (!Number.isSafeInteger(totalPaise) || totalPaise < 0 || totalPaise > 2147483647) {
+      throwApiError(400, 'order_total_out_of_range', 'Order total exceeds the supported amount.');
+    }
 
     let credit: Record<string, unknown> | null = null;
     let dueDate: Date | null = null;
@@ -486,9 +492,6 @@ export class OrdersService {
 
       if (existingKey && existingKey.orderId) {
         if (existingKey.requestHash !== requestHash) {
-          const basicHash = createHash('sha256')
-            .update(JSON.stringify({ paymentMethod, branchId: overrideBranchId ?? null }))
-            .digest('hex');
           const originalOrder = await tx.order.findUnique({
             where: { id: existingKey.orderId },
             include: {
@@ -505,7 +508,7 @@ export class OrdersService {
             originalOrder.payment?.method === paymentMethod &&
             (!overrideBranchId || originalOrder.retailerBranchId === overrideBranchId);
 
-          if (!orderMatchesReplay && existingKey.requestHash !== basicHash) {
+          if (cartSnapshot?.items.length || !orderMatchesReplay) {
             throwApiError(409, 'idempotency_conflict', 'Idempotency-Key was already used with different order parameters.');
           }
           return originalOrder;
@@ -975,19 +978,21 @@ export class OrdersService {
     actorUserId: string,
     note: string,
   ) {
+    await tx.$queryRaw`SELECT "id" FROM "Payment" WHERE "orderId" = ${orderId} FOR UPDATE`;
     const payment = await tx.payment.findUnique({ where: { orderId } });
     if (!payment) return;
-    if (['awaiting_payment', 'due_on_delivery', 'on_credit'].includes(payment.status)) {
+    const refund = ['payment_recorded', 'settled', 'credit_settled'].includes(payment.status);
+    if (refund || ['awaiting_payment', 'due_on_delivery', 'on_credit'].includes(payment.status)) {
       await tx.payment.update({
         where: { id: payment.id },
-        data: { status: 'void' },
+        data: { status: refund ? 'refunded' : 'void' },
       });
       await tx.paymentTransaction.create({
         data: {
           paymentId: payment.id,
-          type: 'void',
+          type: refund ? 'refund' : 'void',
           amountPaise: payment.amountPaise,
-          note,
+          note: refund ? `Simulated refund. ${note}` : note,
           actorUserId,
         },
       });

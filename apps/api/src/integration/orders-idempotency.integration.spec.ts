@@ -11,7 +11,7 @@ import {
 
 describe('Integration: Order creation idempotency and concurrency (dairylink_test)', () => {
   const prisma = createQaPrismaService();
-  const { authService, ordersService } = createQaServices(prisma);
+  const { authService, ordersService, paymentsService } = createQaServices(prisma);
   const tracker = createCleanupTracker();
 
   beforeAll(async () => {
@@ -95,5 +95,32 @@ describe('Integration: Order creation idempotency and concurrency (dairylink_tes
     ).rejects.toMatchObject({
       status: 409,
     });
+  });
+
+  it('refunds a recorded simulated prepaid payment when a submitted order is cancelled', async () => {
+    const fx = await createMarketplaceFixture(prisma, authService, tracker);
+    const req = makeAuthReq(fx.retailerOwnerToken);
+    await ordersService.replaceCart(req, {
+      manufacturerBusinessId: fx.manufacturerBusinessId,
+      retailerBranchId: fx.retailerBranchId,
+      items: [{ variantId: fx.variantId, quantity: 3 }],
+    });
+    const payload = { paymentMethod: 'prepaid', retailerBranchId: fx.retailerBranchId };
+    const key = `refund-key-${fx.tag}`;
+    const order = await ordersService.createOrder(req, key, payload);
+    await paymentsService.recordPrepaidPayment(req, order!.id, {});
+    await ordersService.cancelOrder(req, order!.id, {});
+    const payment = await prisma.payment.findUniqueOrThrow({
+      where: { orderId: order!.id },
+      include: { transactions: true },
+    });
+    expect(payment.status).toBe('refunded');
+    expect(payment.transactions.map((t) => t.type).sort()).toEqual(['record', 'refund']);
+    await ordersService.replaceCart(req, {
+      manufacturerBusinessId: fx.manufacturerBusinessId,
+      retailerBranchId: fx.retailerBranchId,
+      items: [{ variantId: fx.variantId, quantity: 4 }],
+    });
+    await expect(ordersService.createOrder(req, key, payload)).rejects.toMatchObject({ status: 409 });
   });
 });

@@ -11,7 +11,7 @@ This repository contains the initial workspace scaffold for the DairyLink portfo
 
 ## Prerequisites
 
-- Node.js 20+
+- Node.js 22.12+ or 24+ (Node.js 24 recommended)
 - npm 10+
 - Docker Desktop or Docker Engine
 
@@ -20,11 +20,15 @@ This repository contains the initial workspace scaffold for the DairyLink portfo
 1. Copy `.env.example` to `.env` and adjust values for local development.
 2. Start PostgreSQL:
    npm run db:up
-3. Install dependencies:
-   npm install
-4. Start the API:
+3. Install dependencies and generate Prisma Client:
+   npm ci
+   npm run prisma:generate --workspace apps/api
+4. Apply migrations and seed the local database:
+   npm run prisma:deploy --workspace apps/api
+   npm run db:seed --workspace apps/api
+5. Start the API:
    npm run dev:api
-5. Start the web app:
+6. Start the web app:
    npm run dev:web
 
 The API runs on http://localhost:3001 and the web app runs on http://localhost:5173.
@@ -57,7 +61,7 @@ When deploying `apps/api` behind HTTPS and a reverse proxy (Nginx, Caddy, ALB, C
 
 ## Development demo accounts
 
-Development/demo mode is enabled automatically for Vite development builds. It does not run in production builds.
+The browser demo is opt-in. Set `VITE_DEMO_MODE=true` in the root `.env` to enable it in Vite development. Production builds always use the API.
 
 | Role | Email | Password |
 |---|---|---|
@@ -67,4 +71,8 @@ Development/demo mode is enabled automatically for Vite development builds. It d
 | Retailer staff | `retailer.staff@dairylink.demo` | `DemoPass123!` |
 | Platform administrator | `admin@dairylink.demo` | `DemoPass123!` |
 
-Demo data is stored in browser `localStorage` and is clearly labeled in the UI. It is not connected to real money or logistics. Set `VITE_DEMO_MODE=false` to disable the demo adapter.
+Demo data is stored in browser `localStorage` and is clearly labeled in the UI. It is not connected to real money or logistics. The default `VITE_DEMO_MODE=false` uses the PostgreSQL-backed API. After seeding, sign in as `retailer.owner@dairylink.local` or `milko.owner@dairylink.local` with `DairyPass123!`. The administrator uses the credentials in your local `.env`. Use the seed only on a local development database.
+
+## Verification
+
+Run `npm run lint`, `npm run build`, `npm test --workspace apps/api`, and `npm test --workspace apps/web`. Integration tests require a separate, empty PostgreSQL database named `dairylink_test` owned by user `dairylink_test`. Configure its URL and two JWT secrets of at least 32 characters in root `.env.test`, apply the migrations to that database, then run `npm run test:integration --workspace apps/api`. Never point tests at your development database.

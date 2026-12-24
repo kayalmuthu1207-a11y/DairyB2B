@@ -1,83 +1,46 @@
 # DairyLink interview preparation
 
-## Thirty-second explanation
+## Thirty-second introduction
 
-DairyLink is a full-stack portfolio MVP for direct B2B dairy procurement. It has an operational React landing page and role workspaces, a NestJS authentication and business API, Prisma/PostgreSQL models for identity and business operations, and a development-only demo repository that demonstrates the missing catalogue, stock, cart, order, payment, and delivery workflow.
+DairyLink is a B2B dairy procurement marketplace connecting manufacturers and retailers. A React and TypeScript frontend calls a NestJS REST API. Prisma persists business, catalog, inventory, order and payment records in PostgreSQL. Owners manage their businesses, staff work within assigned locations, and administrators review businesses. Payments and logistics are simulated for the MVP.
 
-Say clearly that the demo is browser-persistent development data, not a production database-backed transaction system.
+## Architecture and stack
 
-## Architecture questions
+- `apps/web` contains the React role workspaces, routing, API client and optional development-only browser demo.
+- `apps/api` contains NestJS modules organized by domain, with controllers, DTO validation and services.
+- `apps/api/prisma` contains the PostgreSQL schema, migration history and seed script.
+- Vite proxies `/api` to the local NestJS server. The API uses Prisma Client for queries and transactions.
 
-**Why is there a demo repository?**
+## Database design
 
-PostgreSQL is not yet populated with all PRD models, so a development adapter allows the complete intended workflow to be demonstrated without presenting fake API success. The adapter persists meaningful state and performs validation.
+Users belong to businesses and staff can be assigned to production units or retailer branches. Products have variants and quantity-based price tiers. Inventory batches belong to variants and production units. Orders reference both businesses and a receiving branch, with immutable item and price snapshots. Reservations and stock movements track inventory changes. Payments, payment transactions, invoices, deliveries and status events reference orders. Credit approvals connect manufacturer and retailer businesses.
 
-**How does the frontend switch repositories?**
+## Authentication and authorization
 
-The API module checks `import.meta.env.DEV` and `VITE_DEMO_MODE`. In development it can route operations to `demo-store.ts`; in production builds it uses real REST requests.
+Passwords and stored refresh tokens are hashed with Argon2. Login returns a short-lived JWT access token and sets an HttpOnly refresh cookie. Refresh rotation and reuse detection protect sessions. The backend guard verifies identity and roles, and services enforce business and location scope. Password reset and email verification use expiring hashed action tokens. Email delivery requires a configured mailer.
 
-**Why keep demo data separate?**
+## Marketplace workflow
 
-It prevents temporary browser-state conventions from becoming permanent database access logic and keeps a clean integration point for later PostgreSQL services.
+1. A business registers and an administrator reviews its details and compliance records.
+2. An approved manufacturer publishes variants, price tiers, availability and inventory batches.
+3. A retailer discovers products, selects a receiving branch and requests a server-calculated quote.
+4. Checkout creates an order with an idempotency key. Payment can be prepaid, pay on delivery or approved business credit.
+5. The manufacturer accepts the order, allocates stock using first-expiring-first-out, processes and dispatches it. Delivery and completion are tracked separately.
+6. Cancellation requests can be approved or refused. Active reservations are released on cancellation. Recorded payments are marked refunded in the simulated ledger. Physical returns after dispatch require separate handling.
 
-**How are permissions enforced?**
+## Bugs and design decisions
 
-The backend verifies JWT identity and role. Business routes verify owner type and business membership. Staff assignment models exist. UI role routing is not a security control.
+- Disabled the default browser demo adapter so development uses the live API unless explicitly enabled.
+- Bounded cart quantities and checked totals against PostgreSQL integer storage limits.
+- Fixed idempotency reuse when a different cart is present and the same key is reused.
+- Serialized payment changes with order locks and recorded simulated refunds when paid orders are cancelled or excepted.
+- Disabled incremental API build output to avoid stale compiler artifacts.
+- Updated development tooling after dependency audit findings. The current lockfile audit reports zero vulnerabilities.
 
-**How are refresh tokens protected?**
+## Demonstration
 
-The refresh JWT is HttpOnly, while only an Argon2 hash is stored in PostgreSQL. Rotating a refresh token revokes the prior row and creates a replacement row.
+Follow the README setup, migrate and seed. Sign in as `retailer.owner@dairylink.local` and `milko.owner@dairylink.local` with `DairyPass123!` in separate browser sessions. Show discovery, cart, quote, checkout and manufacturer acceptance. Explain that payment and delivery records are simulated and compliance records do not constitute government verification.
 
-## Order lifecycle questions
+## Verification and limits
 
-The interview-safe lifecycle is:
-
-`submitted -> accepted -> reserved -> processing -> dispatched -> delivery in transit -> delivered -> completed`
-
-Rejection ends submitted orders. Failed delivery is a delivery-status outcome, not an order-status replacement.
-
-Payment status is independent: submitted prepaid orders remain awaiting payment until a simulated record is made. POD orders remain due until delivery, after which the demo settles them.
-
-## FEFO cross-questions
-
-**What is FEFO?**
-
-First Expiry First Out: batches with the earliest expiry date are reserved and deducted before later batches.
-
-**How does it prevent overselling?**
-
-Before mutation, the demo calculates available quantity as on-hand minus reserved quantity. Reservation is committed only after every ordered line passes availability validation.
-
-**How would PostgreSQL make this safer?**
-
-Use a transaction, primary-key-ordered row locks, one selected production unit, and atomic balance/reservation updates. Reject all lines if any line cannot be fulfilled.
-
-**What is a batch without expiry?**
-
-The PRD specifies dated batches before undated batches; category tracking must define whether expiry data is required.
-
-## Technology questions
-
-**Why NestJS?**
-
-It provides module boundaries, dependency injection, and controllers/services that fit the planned identity, business, catalogue, and order domains.
-
-**Why Prisma?**
-
-It provides typed database access and migration/schema management for PostgreSQL.
-
-**Why TanStack Query?**
-
-It separates server-state fetching, caching, loading, and error states from workspace presentation.
-
-**Why no real payments or logistics?**
-
-The project is explicitly a portfolio MVP. External integrations would require contracts, credentials, compliance, and production accounts that do not exist.
-
-## Technical limitations to mention
-
-- Demo state is browser-local, not shared across users.
-- Demo staff authorization is role-aware but not assignment-aware.
-- PostgreSQL does not currently contain the core catalogue, stock, order, payment, or delivery models.
-- Demo FEFO is sequential, not concurrency-tested against PostgreSQL row locks.
-- No real tax, legal verification, payments, route optimization, or logistics integration exists.
+The stabilization pass ran API and web lint, production builds, 31 API unit tests, 2 web tests and 10 PostgreSQL integration tests. Prisma validation, client generation and all four migrations passed on PostgreSQL 16. A seeded HTTP smoke test covered login, discovery, cart, quote, checkout, acceptance and cancellation. Browser interaction, live SMTP, external logistics, real payments and physical returns were not verified.

@@ -116,6 +116,12 @@ export class PaymentsService {
     const note = input?.note ? String(input.note).trim() : 'Simulated prepaid payment recorded by retailer.';
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const orders = await tx.$queryRaw<Array<{ status: string }>>`
+        SELECT "status" FROM "Order" WHERE "id" = ${order.id} FOR UPDATE
+      `;
+      if (!orders.length || ['rejected', 'cancelled', 'exception', 'cancellation_requested'].includes(orders[0].status)) {
+        throwApiError(409, 'invalid_order_state', 'Cannot record payment for this order state.');
+      }
       const locked = await tx.$queryRaw<Array<{ id: string; status: string }>>`
         SELECT "id", "status" FROM "Payment" WHERE "id" = ${payment.id} FOR UPDATE
       `;
@@ -203,6 +209,12 @@ export class PaymentsService {
     const note = input?.note ? String(input.note).trim() : `Simulated ${nextStatus.replace('_', ' ')} recorded.`;
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const orders = await tx.$queryRaw<Array<{ status: string }>>`
+        SELECT "status" FROM "Order" WHERE "id" = ${order.id} FOR UPDATE
+      `;
+      if (!orders.length || ['rejected', 'cancelled', 'exception', 'cancellation_requested'].includes(orders[0].status)) {
+        throwApiError(409, 'invalid_order_state', 'Cannot settle payment for this order state.');
+      }
       const locked = await tx.$queryRaw<Array<{ id: string; status: string }>>`
         SELECT "id", "status" FROM "Payment" WHERE "id" = ${payment.id} FOR UPDATE
       `;
