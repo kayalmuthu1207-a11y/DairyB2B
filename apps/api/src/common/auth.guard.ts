@@ -52,7 +52,8 @@ export class AuthAndRolesGuard implements CanActivate {
       context.getClass(),
     ]);
     if (requiredRoles && requiredRoles.length > 0) {
-      if (this.accessService.isDemoUser?.(user) && requiredRoles.includes('platform_admin')) {
+      const isAdminOnly = requiredRoles.every((role) => role === 'platform_admin');
+      if (this.accessService.isDemoUser?.(user) && (isAdminOnly || user.role === 'platform_admin')) {
         throwApiError(403, 'forbidden', 'Demo preview accounts cannot access platform administration.');
       }
       if (!requiredRoles.includes(user.role)) {

@@ -432,7 +432,7 @@ export function EmailVerificationBanner({ user }: { user: AuthUser }) {
   const [isSending, setIsSending] = useState(false);
   const [feedback, setFeedback] = useState<AuthFeedback | null>(null);
 
-  if (isDemoRepositoryEnabled() || user.emailVerifiedAt) {
+  if (isDemoRepositoryEnabled() || user.isDemo || user.emailVerifiedAt) {
     return null;
   }
 

@@ -3,7 +3,6 @@ import {
   demoRequest,
   demoRestoreSession,
   demoSignIn,
-  demoSignInByRole,
   demoSignOut,
   isDemoRepositoryEnabled,
 } from './demo-store';
@@ -69,9 +68,32 @@ export class ApiError extends Error {
 }
 
 let activeAccessToken: string | null = null;
+let activeSessionIsDemo = false;
 const retiredAccessTokens = new Set<string>();
 let pendingRefreshPromise: Promise<AuthSession> | null = null;
 let refreshTerminalFailure = false;
+
+function setActiveSession(session: AuthSession): void {
+  activeAccessToken = session.accessToken;
+  activeSessionIsDemo = session.user.isDemo === true;
+}
+
+function clearActiveSession(): void {
+  activeAccessToken = null;
+  activeSessionIsDemo = false;
+  retiredAccessTokens.clear();
+  refreshTerminalFailure = false;
+}
+
+function assertWriteAllowedForDemo(method?: string): void {
+  if (!activeSessionIsDemo) {
+    return;
+  }
+  const normalized = String(method ?? 'GET').toUpperCase();
+  if (normalized !== 'GET' && normalized !== 'HEAD') {
+    throw new ApiError(CODE_MESSAGES.demo_read_only, 403, 'demo_read_only');
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -153,13 +175,14 @@ async function refreshLiveSession(): Promise<AuthSession> {
           retiredAccessTokens.add(previousToken);
         }
         retiredAccessTokens.delete(session.accessToken);
-        activeAccessToken = session.accessToken;
+        setActiveSession(session);
         refreshTerminalFailure = false;
         return session;
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           refreshTerminalFailure = true;
           activeAccessToken = null;
+          activeSessionIsDemo = false;
         }
         throw error;
       }
@@ -364,26 +387,13 @@ export async function signIn(email: string, password: string): Promise<AuthSessi
   const session = parseAuthSession(payload);
   retiredAccessTokens.clear();
   refreshTerminalFailure = false;
-  activeAccessToken = session.accessToken;
+  setActiveSession(session);
   return session;
 }
 
-const LOCAL_DEV_DEMO_ROLES: DemoRoleOption[] = [
-  {
-    role: 'manufacturer',
-    label: 'Manufacturer Demo',
-    description: 'Explore fictional manufacturer catalogue, inventory batches, and dispatch.',
-  },
-  {
-    role: 'retailer',
-    label: 'Retailer Demo',
-    description: 'Explore fictional retailer catalogue discovery, cart, and order tracking.',
-  },
-];
-
 export async function fetchDemoStatus(): Promise<DemoStatusResponse> {
   if (isDemoRepositoryEnabled()) {
-    return { enabled: true, roles: LOCAL_DEV_DEMO_ROLES };
+    return { enabled: false, roles: [] };
   }
   try {
     const payload = await requestJsonRaw<unknown>('/auth/demo-status', {}, undefined, false);
@@ -404,9 +414,6 @@ export async function fetchDemoStatus(): Promise<DemoStatusResponse> {
 }
 
 export async function signInAsDemo(role: 'manufacturer' | 'retailer'): Promise<AuthSession> {
-  if (isDemoRepositoryEnabled()) {
-    return demoSignInByRole(role);
-  }
   const payload = await requestJsonRaw(
     '/auth/demo-login',
     {
@@ -419,7 +426,7 @@ export async function signInAsDemo(role: 'manufacturer' | 'retailer'): Promise<A
   const session = parseAuthSession(payload);
   retiredAccessTokens.clear();
   refreshTerminalFailure = false;
-  activeAccessToken = session.accessToken;
+  setActiveSession(session);
   return session;
 }
 
@@ -432,9 +439,7 @@ export async function restoreSession(): Promise<AuthSession> {
 }
 
 export async function signOut(): Promise<void> {
-  activeAccessToken = null;
-  retiredAccessTokens.clear();
-  refreshTerminalFailure = false;
+  clearActiveSession();
   if (isDemoRepositoryEnabled()) {
     demoSignOut();
     return;
@@ -444,9 +449,7 @@ export async function signOut(): Promise<void> {
 
 export async function signOutAllSessions(accessToken: string): Promise<{ success: boolean }> {
   if (isDemoRepositoryEnabled()) {
-    activeAccessToken = null;
-    retiredAccessTokens.clear();
-    refreshTerminalFailure = false;
+    clearActiveSession();
     demoSignOut();
     return { success: true };
   }
@@ -478,9 +481,7 @@ export async function signOutAllSessions(accessToken: string): Promise<{ success
     }
     throw error;
   } finally {
-    activeAccessToken = null;
-    retiredAccessTokens.clear();
-    refreshTerminalFailure = false;
+    clearActiveSession();
   }
 }
 
@@ -568,6 +569,7 @@ export async function requestApi<T>(
   accessToken: string,
   init: RequestInit = {},
 ): Promise<T> {
+  assertWriteAllowedForDemo(init.method);
   if (isDemoRepositoryEnabled()) {
     return Promise.resolve(demoRequest<T>(path, init, accessToken));
   }
@@ -583,6 +585,7 @@ export async function requestMultipartApi<T>(
   formData: FormData,
   method: 'POST' | 'PATCH' = 'POST',
 ): Promise<T> {
+  assertWriteAllowedForDemo(method);
   if (isDemoRepositoryEnabled()) {
     throw new ApiError('File uploads are only supported when connected to the live backend API.', 400);
   }

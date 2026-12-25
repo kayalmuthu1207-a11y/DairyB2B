@@ -1396,7 +1396,9 @@ export function ManufacturerLocationsPanel({
   const [isSaving, setIsSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const isDemo = Boolean(session.user.isDemo);
   const isOwner = session.user.role === 'manufacturer_owner';
+  const canManage = isOwner && !isDemo;
   const liveMode = !isDemoRepositoryEnabled();
 
   async function toggleStatus(location: ManufacturerLocation) {
@@ -1499,7 +1501,7 @@ export function ManufacturerLocationsPanel({
                     {location.contactPhone && <span>{location.contactPhone}</span>}
                   </div>
                 )}
-                {liveMode && isOwner && (
+                {liveMode && canManage && (
                   <div className="mfg-spaced-notice">
                     <button
                       type="button"
@@ -1521,7 +1523,7 @@ export function ManufacturerLocationsPanel({
         )}
       </section>
 
-      {isOwner ? (
+      {canManage ? (
         <section className="workspace-card">
           <p className="eyebrow eyebrow-dark">Add location</p>
           <h2>New production unit</h2>
@@ -1543,6 +1545,10 @@ export function ManufacturerLocationsPanel({
             </div>
           </form>
         </section>
+      ) : isDemo ? (
+        <div className="review-notice">
+          Read-only demo: Adding or modifying production units is disabled.
+        </div>
       ) : (
         <StaffPermissionNotice
           title="Location management restricted"
@@ -1567,7 +1573,8 @@ export function ManufacturerProfilePanel({
 }) {
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const editable = session.user.role === 'manufacturer_owner';
+  const isDemo = Boolean(session.user.isDemo);
+  const editable = session.user.role === 'manufacturer_owner' && !isDemo;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -21,6 +21,7 @@ function errMsg(error: unknown): string {
    ========================================================================== */
 export function LiveNotificationsPanel({ session }: { session: AuthSession }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
@@ -83,7 +84,7 @@ export function LiveNotificationsPanel({ session }: { session: AuthSession }) {
           <button
             type="button"
             className="button button-secondary button-sm"
-            disabled={markingAll || unreadCount === 0}
+            disabled={isDemoUser || markingAll || unreadCount === 0}
             onClick={() => void markAll()}
           >
             {markingAll ? 'Updating…' : 'Mark all as read'}
@@ -114,7 +115,7 @@ export function LiveNotificationsPanel({ session }: { session: AuthSession }) {
                     {new Date(item.createdAt).toLocaleString()} · Email delivery: {item.emailStatus}
                   </p>
                 </div>
-                {!item.readAt && (
+                {!isDemoUser && !item.readAt && (
                   <button
                     type="button"
                     className="button button-secondary button-sm"
@@ -138,7 +139,9 @@ export function LiveNotificationsPanel({ session }: { session: AuthSession }) {
    ========================================================================== */
 export function LiveCompliancePanel({ session }: { session: AuthSession }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const isOwner = session.user.role === 'manufacturer_owner' || session.user.role === 'retailer_owner';
+  const canManage = isOwner && !isDemoUser;
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
@@ -224,8 +227,14 @@ export function LiveCompliancePanel({ session }: { session: AuthSession }) {
         </p>
       )}
 
+      {isDemoUser && (
+        <div className="review-notice">
+          Read-only demo: Compliance submissions and document uploads are disabled. Existing documents remain downloadable.
+        </div>
+      )}
+
       <div className="mfg-two-col-layout">
-        {isOwner && (
+        {canManage && (
           <section className="workspace-card mfg-sticky-card">
             <p className="eyebrow eyebrow-dark">FSSAI &amp; Tax compliance</p>
             <h2>Submit compliance record</h2>
@@ -320,7 +329,7 @@ export function LiveCompliancePanel({ session }: { session: AuthSession }) {
                       <span className="workspace-muted">No document file uploaded yet</span>
                     )}
                   </div>
-                  {isOwner && (
+                  {canManage && (
                     <label className="button button-ghost button-sm">
                       {uploadingId === rec.id ? 'Uploading…' : rec.documentFileName ? 'Replace PDF/Image' : 'Upload PDF/Image'}
                       <input
@@ -355,7 +364,9 @@ export function LiveTeamStaffPanel({
   locations: Array<{ id: string; name: string; status: string }>;
 }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const isOwner = session.user.role === 'manufacturer_owner' || session.user.role === 'retailer_owner';
+  const canManage = isOwner && !isDemoUser;
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -445,8 +456,15 @@ export function LiveTeamStaffPanel({
         </p>
       )}
 
+      {isDemoUser && (
+        <div className="review-notice">
+          Read-only demo: Creating or updating staff accounts is disabled.
+        </div>
+      )}
+
       <div className="mfg-two-col-layout">
-        <section className="workspace-card mfg-sticky-card">
+        {canManage && (
+          <section className="workspace-card mfg-sticky-card">
           <p className="eyebrow eyebrow-dark">Team access</p>
           <h2>Add {workspaceType} staff</h2>
           <p className="workspace-muted">Staff members can only access their assigned {workspaceType === 'manufacturer' ? 'production units' : 'branches'}.</p>
@@ -502,7 +520,8 @@ export function LiveTeamStaffPanel({
               {isCreating ? 'Creating…' : 'Create staff account'}
             </button>
           </form>
-        </section>
+          </section>
+        )}
 
         <section className="workspace-card">
           <div className="workspace-card-heading">
@@ -544,14 +563,16 @@ export function LiveTeamStaffPanel({
                         .join(', ') || 'None'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="button button-secondary button-sm"
-                    disabled={togglingId === member.id}
-                    onClick={() => void toggleStaffStatus(member.id, member.status)}
-                  >
-                    {togglingId === member.id ? 'Updating…' : member.status === 'active' ? 'Disable' : 'Enable'}
-                  </button>
+                  {canManage && (
+                    <button
+                      type="button"
+                      className="button button-secondary button-sm"
+                      disabled={togglingId === member.id}
+                      onClick={() => void toggleStaffStatus(member.id, member.status)}
+                    >
+                      {togglingId === member.id ? 'Updating…' : member.status === 'active' ? 'Disable' : 'Enable'}
+                    </button>
+                  )}
                 </div>
               </article>
             ))}
@@ -567,9 +588,10 @@ export function LiveTeamStaffPanel({
    ========================================================================== */
 export function LiveComplaintsPanel({ session }: { session: AuthSession }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const isPlatformAdmin = session.user.role === 'platform_admin';
   const isRetailer = session.user.role === 'retailer_owner' || session.user.role === 'retailer_staff';
-  const canResolve = session.user.role === 'manufacturer_owner' || isPlatformAdmin;
+  const canResolve = !isDemoUser && (session.user.role === 'manufacturer_owner' || isPlatformAdmin);
   const hasComplaintScope = isPlatformAdmin || Boolean(session.user.businessId);
 
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -639,6 +661,12 @@ export function LiveComplaintsPanel({ session }: { session: AuthSession }) {
         <p className={`form-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>
           {feedback.message}
         </p>
+      )}
+
+      {isDemoUser && (
+        <div className="review-notice">
+          Read-only demo: Updating complaint statuses and uploading evidence are disabled.
+        </div>
       )}
 
       <section className="workspace-card">
@@ -720,7 +748,7 @@ export function LiveComplaintsPanel({ session }: { session: AuthSession }) {
                   )}
                 </div>
 
-                {isRetailer && cmp.status !== 'resolved' && (
+                {!isDemoUser && isRetailer && cmp.status !== 'resolved' && (
                   <label className="button button-secondary button-sm">
                     {uploadingComplaintId === cmp.id ? 'Uploading…' : 'Attach evidence'}
                     <input

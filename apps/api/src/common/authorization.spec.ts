@@ -275,6 +275,9 @@ describe('Authorization: Guards, Role Isolation, Business Scoping, and Staff Res
       ForbiddenException,
     );
 
+    requiredRoles = ['platform_admin', 'manufacturer_owner', 'retailer_owner'];
+    await expect(guard.canActivate(makeExecutionContext({ method: 'GET' }))).resolves.toBe(true);
+
     requiredRoles = ['platform_admin'];
     await expect(guard.canActivate(makeExecutionContext({ method: 'GET' }))).rejects.toThrow(
       ForbiddenException,

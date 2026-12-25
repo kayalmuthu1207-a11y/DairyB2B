@@ -672,6 +672,7 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
   const queryClient = useQueryClient();
   const user = session.user;
   const isOwner = user.role === 'manufacturer_owner' || user.role === 'retailer_owner';
+  const isDemoUser = Boolean(user.isDemo);
   const demoMode = isDemoRepositoryEnabled();
   const sections: WorkspaceSection[] = demoMode
     ? type === 'manufacturer'
@@ -812,7 +813,7 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
     }
 
     if (activeSection === 'Business Profile') {
-      if (!user.businessId && isOwner) {
+      if (!user.businessId && isOwner && !isDemoUser) {
         return type === 'manufacturer' ? (
           <ManufacturerProfilePanel session={session} onSaved={() => window.location.reload()} />
         ) : (
@@ -824,7 +825,11 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
           <div className="workspace-content">
             <StaffPermissionNotice
               title="Business profile is not linked"
-              message="Ask your business owner to finish setup before using this workspace."
+              message={
+                isDemoUser
+                  ? 'This demo account does not have a linked business profile yet.'
+                  : 'Ask your business owner to finish setup before using this workspace.'
+              }
               actionLabel="Back to Overview"
               onAction={() => setActiveSection('Overview')}
             />
@@ -1073,14 +1078,18 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
           <img className="brand-logo" src="/assets/dairylink-logo.svg" alt="" />
           <span className="workspace-brand-copy"><small>{sidebarRoleLabel}</small><strong>DairyLink</strong></span>
         </a>
-        {!isOwner && (
+        {isDemoUser ? (
+          <div className="staff-sidebar-badge">
+            <span>Read-only demo mode</span>
+          </div>
+        ) : !isOwner ? (
           <div className="staff-sidebar-badge">
             <span>Staff operational mode</span>
           </div>
-        )}
+        ) : null}
         <nav className="workspace-nav" aria-label={`${type} workspace navigation`}>
           {sections.map((section) => {
-            const isReadOnlySection = !isOwner && readOnlySections.includes(section);
+            const isReadOnlySection = (isDemoUser && section !== 'Overview') || (!isOwner && readOnlySections.includes(section));
             return (
               <button
                 key={section}
@@ -1095,7 +1104,7 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
                   <span className="admin-nav-count tabular-nums">{unreadNotificationsQuery.data?.unreadCount}</span>
                 )}
                 {isReadOnlySection && (
-                  <span className="workspace-nav-lock" title="Read-only for staff" aria-label="Read-only">
+                  <span className="workspace-nav-lock" title={isDemoUser ? 'Read-only demo' : 'Read-only for staff'} aria-label="Read-only">
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                       <rect x="3.5" y="7.5" width="9" height="6" rx="1.5" />
                       <path d="M5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2" strokeLinecap="round" />
@@ -1109,14 +1118,14 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
         <div className="workspace-user">
           <div className="workspace-user-head">
             <strong>{user.fullName}</strong>
-            <span className={`workspace-role-chip ${!isOwner ? 'workspace-role-chip-staff' : ''}`}>
-              {isOwner ? 'Owner' : 'Staff'}
+            <span className={`workspace-role-chip ${!isOwner || isDemoUser ? 'workspace-role-chip-staff' : ''}`}>
+              {isDemoUser ? 'Demo' : isOwner ? 'Owner' : 'Staff'}
             </span>
           </div>
           <span>{user.email}</span>
           <SessionLogoutActions
             accessToken={session.accessToken}
-            isDemo={Boolean(user.isDemo)}
+            isDemo={isDemoUser}
             onSignedOut={() => queryClient.clear()}
           />
         </div>
@@ -1140,14 +1149,15 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
             <span className={`dl-badge ${isOwner ? 'dl-badge-neutral' : 'dl-badge-approved'}`}>
               {formatStatus(user.role)}
             </span>
-            {!isOwner && <span className="dl-badge dl-badge-neutral">Read-only settings</span>}
+            {isDemoUser && <span className="dl-badge dl-badge-neutral">Read-only demo</span>}
+            {!isOwner && !isDemoUser && <span className="dl-badge dl-badge-neutral">Read-only settings</span>}
             {business && <span className={`business-status status-${business.status}`}>{formatStatus(business.status)}</span>}
           </div>
         </header>
         <EmailVerificationBanner user={user} />
-        {!demoMode && user.isDemo && (
+        {!demoMode && isDemoUser && (
           <div className="demo-mode-banner" role="status">
-            <strong>Demo preview account (read-only)</strong>
+            <strong>READ-ONLY DEMO</strong>
             <span>Exploring fictional dairy showcase data. Modifying records, files, staff, or passwords is disabled.</span>
           </div>
         )}

@@ -279,7 +279,9 @@ export function LiveManufacturerProductsPanel({
   units: LocationItem[];
 }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const isOwner = session.user.role === 'manufacturer_owner';
+  const canEdit = isOwner && !isDemoUser;
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [isCreatingProduct, setIsCreatingProduct] = useState(false);
   const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
@@ -297,6 +299,7 @@ export function LiveManufacturerProductsPanel({
   const categoriesQuery = useQuery({
     queryKey: ['product-categories'],
     queryFn: () => liveApi.listCategories(session.accessToken),
+    enabled: canEdit,
     retry: false,
   });
 
@@ -437,8 +440,14 @@ export function LiveManufacturerProductsPanel({
         </p>
       )}
 
+      {isDemoUser && (
+        <div className="review-notice">
+          Read-only demo: Creating products, managing variants, editing price tiers, and toggling unit availability are disabled.
+        </div>
+      )}
+
       <div className="mfg-two-col-layout">
-        {isOwner && (
+        {canEdit && (
           <section className="workspace-card mfg-sticky-card">
             <p className="eyebrow eyebrow-dark">Product catalogue</p>
             <h2>Create dairy product</h2>
@@ -511,7 +520,7 @@ export function LiveManufacturerProductsPanel({
                     </div>
                     <p className="mfg-order-customer">{product.brandName} · {product.description}</p>
                   </div>
-                  {isOwner && (
+                  {canEdit && (
                     <div className="mfg-quick-actions">
                       {product.status !== 'published' && (
                         <button
@@ -573,7 +582,7 @@ export function LiveManufacturerProductsPanel({
                                     {t.minQuantity}+ @ {formatInrPaise(t.unitPricePaise)}
                                   </span>
                                 ))}
-                                {isOwner && (
+                                {canEdit && (
                                   <button
                                     type="button"
                                     className="inline-link"
@@ -598,7 +607,7 @@ export function LiveManufacturerProductsPanel({
                               <div className="mfg-tier-list">
                                 {units.map((u) => {
                                   const active = v.unitAvailabilities.some((ua) => ua.productionUnitId === u.id && ua.isAvailable);
-                                  return isOwner ? (
+                                  return canEdit ? (
                                     <button
                                       key={u.id}
                                       type="button"
@@ -623,7 +632,7 @@ export function LiveManufacturerProductsPanel({
                   </div>
                 )}
 
-                {isOwner && expandedProductId === product.id && (
+                {canEdit && expandedProductId === product.id && (
                   <form className="workspace-form mfg-spaced-notice" onSubmit={(e) => void handleAddVariant(e, product.id)}>
                     <p className="eyebrow eyebrow-dark">Add new SKU variant</p>
                     <div className="mfg-receipt-grid">
@@ -701,6 +710,7 @@ export function LiveManufacturerInventoryPanel({
   units: LocationItem[];
 }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const [unitFilter, setUnitFilter] = useState('');
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -803,7 +813,7 @@ export function LiveManufacturerInventoryPanel({
         <div className="workspace-card-heading mfg-toolbar-wrap">
           <div>
             <p className="eyebrow eyebrow-dark">Batch-aware stock</p>
-            <h2>Receive stock into production unit</h2>
+            <h2>{isDemoUser ? 'Inventory unit filter' : 'Receive stock into production unit'}</h2>
           </div>
           <label className="ret-sort-control">
             <span>Unit filter</span>
@@ -816,7 +826,12 @@ export function LiveManufacturerInventoryPanel({
           </label>
         </div>
 
-        <form className="workspace-form" onSubmit={handleReceive}>
+        {isDemoUser ? (
+          <div className="review-notice">
+            Read-only demo: Recording stock receipts and inventory adjustments is disabled.
+          </div>
+        ) : (
+          <form className="workspace-form" onSubmit={handleReceive}>
           <div className="mfg-receipt-grid">
             <label className="form-field">
               <span>Production unit</span>
@@ -870,7 +885,8 @@ export function LiveManufacturerInventoryPanel({
               {isReceiving ? 'Recording…' : 'Record stock receipt'}
             </button>
           </div>
-        </form>
+          </form>
+        )}
       </section>
 
       <section className="workspace-card">
@@ -896,7 +912,7 @@ export function LiveManufacturerInventoryPanel({
                   <th>Unit</th>
                   <th>Lot &amp; Expiry</th>
                   <th>On hand / Reserved / Avail</th>
-                  <th>Adjustment</th>
+                  {!isDemoUser && <th>Adjustment</th>}
                 </tr>
               </thead>
               <tbody>
@@ -920,43 +936,45 @@ export function LiveManufacturerInventoryPanel({
                     <td className="tabular-nums">
                       {b.quantityOnHand} / {b.quantityReserved} res / <strong>{b.quantityAvailable} avail</strong>
                     </td>
-                    <td>
-                      {adjustingBatchId === b.id ? (
-                        <form className="workspace-form" onSubmit={(e) => void handleAdjust(e, b.id)}>
-                          <input
-                            type="number"
-                            placeholder="+/- delta"
-                            value={adjustDelta}
-                            onChange={(e) => setAdjustDelta(e.target.value)}
-                            required
-                          />
-                          <input
-                            type="text"
-                            placeholder="Reason (min 3 chars)"
-                            minLength={3}
-                            value={adjustReason}
-                            onChange={(e) => setAdjustReason(e.target.value)}
-                            required
-                          />
-                          <div className="mfg-quick-actions">
-                            <button type="submit" className="button button-primary button-sm">Apply</button>
-                            <button type="button" className="button button-ghost button-sm" onClick={() => setAdjustingBatchId(null)}>Cancel</button>
-                          </div>
-                        </form>
-                      ) : (
-                        <button
-                          type="button"
-                          className="button button-secondary button-sm"
-                          onClick={() => {
-                            setAdjustingBatchId(b.id);
-                            setAdjustDelta('');
-                            setAdjustReason('');
-                          }}
-                        >
-                          Adjust
-                        </button>
-                      )}
-                    </td>
+                    {!isDemoUser && (
+                      <td>
+                        {adjustingBatchId === b.id ? (
+                          <form className="workspace-form" onSubmit={(e) => void handleAdjust(e, b.id)}>
+                            <input
+                              type="number"
+                              placeholder="+/- delta"
+                              value={adjustDelta}
+                              onChange={(e) => setAdjustDelta(e.target.value)}
+                              required
+                            />
+                            <input
+                              type="text"
+                              placeholder="Reason (min 3 chars)"
+                              minLength={3}
+                              value={adjustReason}
+                              onChange={(e) => setAdjustReason(e.target.value)}
+                              required
+                            />
+                            <div className="mfg-quick-actions">
+                              <button type="submit" className="button button-primary button-sm">Apply</button>
+                              <button type="button" className="button button-ghost button-sm" onClick={() => setAdjustingBatchId(null)}>Cancel</button>
+                            </div>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            className="button button-secondary button-sm"
+                            onClick={() => {
+                              setAdjustingBatchId(b.id);
+                              setAdjustDelta('');
+                              setAdjustReason('');
+                            }}
+                          >
+                            Adjust
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1018,7 +1036,10 @@ export function LiveManufacturerOrdersPanel({
   currentExpiryLeadDays: number | null;
 }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const isOwner = session.user.role === 'manufacturer_owner';
+  const canManage = isOwner && !isDemoUser;
+  const canFulfill = !isDemoUser;
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1197,7 +1218,13 @@ export function LiveManufacturerOrdersPanel({
         </p>
       )}
 
-      {isOwner && section === 'Dispatch' && (
+      {isDemoUser && (
+        <div className="review-notice">
+          Read-only demo: Accepting orders, allocating stock, dispatching deliveries, and updating delivery settings are disabled. Invoices remain downloadable.
+        </div>
+      )}
+
+      {canManage && section === 'Dispatch' && (
         <div className="mfg-two-col-layout">
           <section className="workspace-card">
             <p className="eyebrow eyebrow-dark">Checkout terms</p>
@@ -1408,7 +1435,7 @@ export function LiveManufacturerOrdersPanel({
                   </div>
 
                   <div className="admin-actions">
-                    {isOwner && order.status === 'submitted' && (
+                    {canManage && order.status === 'submitted' && (
                       <>
                         <button
                           type="button"
@@ -1433,7 +1460,7 @@ export function LiveManufacturerOrdersPanel({
                       </>
                     )}
 
-                    {isOwner && order.status === 'accepted' && (
+                    {canManage && order.status === 'accepted' && (
                       <>
                         <select
                           aria-label="Production unit for allocation"
@@ -1459,7 +1486,7 @@ export function LiveManufacturerOrdersPanel({
                       </>
                     )}
 
-                    {order.status === 'reserved' && (
+                    {canFulfill && order.status === 'reserved' && (
                       <button
                         type="button"
                         className="button button-primary button-sm"
@@ -1474,7 +1501,7 @@ export function LiveManufacturerOrdersPanel({
                       </button>
                     )}
 
-                    {isOwner && order.status === 'processing' && (
+                    {canManage && order.status === 'processing' && (
                       <button
                         type="button"
                         className="button button-primary button-sm"
@@ -1488,7 +1515,7 @@ export function LiveManufacturerOrdersPanel({
                       </button>
                     )}
 
-                    {order.status === 'dispatched' && order.delivery?.status === 'assigned' && (
+                    {canFulfill && order.status === 'dispatched' && order.delivery?.status === 'assigned' && (
                       <button
                         type="button"
                         className="button button-secondary button-sm"
@@ -1503,7 +1530,7 @@ export function LiveManufacturerOrdersPanel({
                       </button>
                     )}
 
-                    {order.status === 'dispatched' &&
+                    {canFulfill && order.status === 'dispatched' &&
                       (order.delivery?.status === 'assigned' || order.delivery?.status === 'in_transit') && (
                         <>
                           <button
@@ -1525,7 +1552,7 @@ export function LiveManufacturerOrdersPanel({
                         </>
                     )}
 
-                    {order.status === 'dispatched' && order.delivery?.status === 'delivered' && (
+                    {canFulfill && order.status === 'dispatched' && order.delivery?.status === 'delivered' && (
                       <button
                         type="button"
                         className="button button-primary button-sm"
@@ -1540,7 +1567,7 @@ export function LiveManufacturerOrdersPanel({
                       </button>
                     )}
 
-                    {isOwner &&
+                    {canManage &&
                       ((order.payment?.method === 'pay_on_delivery' &&
                         order.payment.status === 'due_on_delivery' &&
                         order.delivery?.status === 'delivered') ||
@@ -1559,7 +1586,7 @@ export function LiveManufacturerOrdersPanel({
                         </button>
                     )}
 
-                    {isOwner && order.status === 'cancellation_requested' && (
+                    {canManage && order.status === 'cancellation_requested' && (
                       <>
                         <button
                           type="button"
@@ -1580,7 +1607,7 @@ export function LiveManufacturerOrdersPanel({
                       </>
                     )}
 
-                    {['reserved', 'processing', 'dispatched'].includes(order.status) && (
+                    {canFulfill && ['reserved', 'processing', 'dispatched'].includes(order.status) && (
                       <button
                         type="button"
                         className="button button-ghost button-sm"
@@ -1727,7 +1754,9 @@ export function LiveManufacturerCreditPanel({
   businessStatus?: string;
 }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const isOwner = session.user.role === 'manufacturer_owner';
+  const canManage = isOwner && !isDemoUser;
   const isBusinessApproved = !businessStatus || businessStatus === 'approved';
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -1830,45 +1859,53 @@ export function LiveManufacturerCreditPanel({
         </p>
       )}
 
+      {isDemoUser && (
+        <div className="review-notice">
+          Read-only demo: Creating or revoking retailer credit approvals is disabled.
+        </div>
+      )}
+
       <div className="mfg-two-col-layout">
-        <section className="workspace-card mfg-sticky-card">
-          <p className="eyebrow eyebrow-dark">B2B Credit</p>
-          <h2>Approve retailer credit</h2>
-          <form className="workspace-form" onSubmit={handleSave}>
-            {knownRetailers.length > 0 && (
+        {canManage && (
+          <section className="workspace-card mfg-sticky-card">
+            <p className="eyebrow eyebrow-dark">B2B Credit</p>
+            <h2>Approve retailer credit</h2>
+            <form className="workspace-form" onSubmit={handleSave}>
+              {knownRetailers.length > 0 && (
+                <label className="form-field">
+                  <span>Retailer from orders</span>
+                  <select name="knownRetailerId" defaultValue="">
+                    <option value="">Select retailer…</option>
+                    {knownRetailers.map((r) => (
+                      <option key={r.id} value={r.id}>{r.displayName}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="form-field">
-                <span>Retailer from orders</span>
-                <select name="knownRetailerId" defaultValue="">
-                  <option value="">Select retailer…</option>
-                  {knownRetailers.map((r) => (
-                    <option key={r.id} value={r.id}>{r.displayName}</option>
-                  ))}
-                </select>
+                <span>Or retailer Business ID</span>
+                <input name="manualRetailerId" placeholder="UUID of approved retailer" />
               </label>
-            )}
-            <label className="form-field">
-              <span>Or retailer Business ID</span>
-              <input name="manualRetailerId" placeholder="UUID of approved retailer" />
-            </label>
-            <div className="workspace-form-grid">
+              <div className="workspace-form-grid">
+                <label className="form-field">
+                  <span>Credit limit (₹)</span>
+                  <input name="creditLimitRs" type="number" min="0" placeholder="50000" />
+                </label>
+                <label className="form-field">
+                  <span>Payment term (days)</span>
+                  <input name="paymentTermDays" type="number" min="1" placeholder="14" />
+                </label>
+              </div>
               <label className="form-field">
-                <span>Credit limit (₹)</span>
-                <input name="creditLimitRs" type="number" min="0" placeholder="50000" />
+                <span>Credit terms</span>
+                <input name="termsText" minLength={3} required placeholder="14-day simulated business credit" />
               </label>
-              <label className="form-field">
-                <span>Payment term (days)</span>
-                <input name="paymentTermDays" type="number" min="1" placeholder="14" />
-              </label>
-            </div>
-            <label className="form-field">
-              <span>Credit terms</span>
-              <input name="termsText" minLength={3} required placeholder="14-day simulated business credit" />
-            </label>
-            <button type="submit" className="button button-primary" disabled={isSaving || !isBusinessApproved}>
-              {isSaving ? 'Saving…' : !isBusinessApproved ? 'Requires business approval' : 'Save credit approval'}
-            </button>
-          </form>
-        </section>
+              <button type="submit" className="button button-primary" disabled={isSaving || !isBusinessApproved}>
+                {isSaving ? 'Saving…' : !isBusinessApproved ? 'Requires business approval' : 'Save credit approval'}
+              </button>
+            </form>
+          </section>
+        )}
 
         <section className="workspace-card">
           <div className="workspace-card-heading">
@@ -1900,13 +1937,15 @@ export function LiveManufacturerCreditPanel({
                       {row.paymentTermDays != null ? ` · Net ${row.paymentTermDays}d` : ''}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="button button-secondary button-sm"
-                    onClick={() => void toggleStatus(row.id, row.status)}
-                  >
-                    {row.status === 'approved' ? 'Revoke' : 'Re-approve'}
-                  </button>
+                  {canManage && (
+                    <button
+                      type="button"
+                      className="button button-secondary button-sm"
+                      onClick={() => void toggleStatus(row.id, row.status)}
+                    >
+                      {row.status === 'approved' ? 'Revoke' : 'Re-approve'}
+                    </button>
+                  )}
                 </div>
               </article>
             ))}
