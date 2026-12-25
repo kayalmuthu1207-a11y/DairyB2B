@@ -227,6 +227,12 @@ export function validateMailerEnvironment(nodeEnv: string, corsOrigin: string): 
 }
 
 export function validateEnvironment(): AppEnv {
+  // Prefer the connected Neon pool for the dedicated feature Preview.
+  if (process.env.VERCEL_ENV === 'preview' &&
+      process.env.VERCEL_GIT_COMMIT_REF === 'fix/stabilize-marketplace' &&
+      process.env.NEON_PROJECT_ID && process.env.POSTGRES_PRISMA_URL) {
+    process.env.DATABASE_URL = process.env.POSTGRES_PRISMA_URL;
+  }
   const missing = requiredEnvKeys.filter((key) => !process.env[key]?.trim());
 
   if (missing.length > 0) {
