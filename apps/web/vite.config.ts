@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
+  envDir: existsSync(resolve(__dirname, '.env')) ? '.' : '../..',
   plugins: [react()],
   server: {
     host: '0.0.0.0',

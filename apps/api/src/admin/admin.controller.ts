@@ -1,14 +1,14 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
-import { Roles } from '../common/auth.decorators';
+import { Roles } from '../common/auth.decorators.js';
 import {
   AdminCreateCategoryDto,
   AdminListBusinessesQueryDto,
   AdminListUsersQueryDto,
   AdminReviewBusinessDto,
   AdminUpdateCategoryDto,
-} from './admin.dto';
-import { AdminService } from './admin.service';
+} from './admin.dto.js';
+import { AdminService } from './admin.service.js';
 
 @Roles('platform_admin')
 @Controller('admin')

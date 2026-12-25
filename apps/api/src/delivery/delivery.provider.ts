@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DeliveryMode, Prisma } from '@prisma/client';
-import { isNonEmptyString, throwApiError } from '../common/errors';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
 
 export interface DispatchBookingInput {
   mode: DeliveryMode;

@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
-import { DeliveryController } from './delivery.controller';
-import { DeliveryProviderRegistry } from './delivery.provider';
-import { DeliveryService } from './delivery.service';
+import { DeliveryController } from './delivery.controller.js';
+import { DeliveryProviderRegistry } from './delivery.provider.js';
+import { DeliveryService } from './delivery.service.js';
 
 @Module({
   controllers: [DeliveryController],

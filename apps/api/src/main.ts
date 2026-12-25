@@ -1,13 +1,21 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import helmet from 'helmet';
-import { AppModule } from './app.module';
-import { validateEnvironment } from './config/env.validation';
+import helmetModule, { type HelmetOptions } from 'helmet';
+import type { RequestHandler } from 'express';
+import { AppModule } from './app.module.js';
+import { validateEnvironment } from './config/env.validation.js';
+import { enforceCookieOrigin } from './common/cookie-origin.js';
+
+// Helmet's ESM default is callable, but its CommonJS declarations can be
+// interpreted as a namespace under NodeNext on some build hosts.
+const helmet = helmetModule as unknown as (options?: HelmetOptions) => RequestHandler;
 
 async function bootstrap() {
   const env = validateEnvironment();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { abortOnError: false });
+  app.useBodyParser('json', { limit: '1mb' });
+  if (env.nodeEnv === 'production') app.use(enforceCookieOrigin(env.corsOrigin));
 
   if (env.trustProxy !== false) {
     app.set('trust proxy', env.trustProxy);
@@ -43,5 +51,5 @@ async function bootstrap() {
 bootstrap().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
   Logger.error(`Unable to start DairyLink API: ${message}`);
-  process.exit(1);
+  throw error;
 });

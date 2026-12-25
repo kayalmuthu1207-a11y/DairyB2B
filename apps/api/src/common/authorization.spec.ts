@@ -3,13 +3,16 @@ import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { User } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
-import { AuthService } from '../auth/auth.service';
-import { BusinessService } from '../business/business.service';
-import { ComplaintsService } from '../complaints/complaints.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { AccessService } from './access.service';
-import { ALLOW_PASSWORD_CHANGE_PENDING_KEY, IS_PUBLIC_KEY, ROLES_KEY } from './auth.decorators';
-import { AuthAndRolesGuard } from './auth.guard';
+import { AuthService } from '../auth/auth.service.js';
+import { BusinessService } from '../business/business.service.js';
+import { CatalogService } from '../catalog/catalog.service.js';
+import { ComplaintsService } from '../complaints/complaints.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AccessService } from './access.service.js';
+import { FileStorageService } from './file-storage.service.js';
+import { UploadsService } from './uploads.service.js';
+import { ALLOW_PASSWORD_CHANGE_PENDING_KEY, IS_PUBLIC_KEY, ROLES_KEY } from './auth.decorators.js';
+import { AuthAndRolesGuard } from './auth.guard.js';
 
 function makeUser(overrides: Partial<User> = {}): User {
   return {
@@ -21,6 +24,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     role: 'manufacturer_owner',
     businessId: 'mfg-biz-1',
     mustChangePassword: false,
+    emailVerifiedAt: null,
     status: 'active',
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -212,7 +216,7 @@ describe('Authorization: Guards, Role Isolation, Business Scoping, and Staff Res
         { provide: AccessService, useValue: accessMock },
         {
           provide: ComplaintsService,
-          useFactory: (p: PrismaService, a: AccessService) => new ComplaintsService(p, a),
+          useFactory: (p: PrismaService, a: AccessService) => new ComplaintsService(p, a, new FileStorageService(p), new UploadsService(p)),
           inject: [PrismaService, AccessService],
         },
       ],
@@ -232,5 +236,107 @@ describe('Authorization: Guards, Role Isolation, Business Scoping, and Staff Res
 
     currentUser = makeUser({ id: 'mfg-2', role: 'manufacturer_owner', businessId: 'mfg-other' });
     await expect(complaintsService.updateComplaint({}, 'cmp-1', { status: 'in_review' })).rejects.toThrow(NotFoundException);
+  });
+
+  it('restricts authenticated demo users to read-only GET requests and denies mutations and admin roles', async () => {
+    const demoUser = makeUser({
+      id: 'demo-user-1',
+      email: 'demo.manufacturer@dairylink.demo',
+      role: 'manufacturer_owner',
+      businessId: 'demo-biz-1',
+    });
+    const accessMock = {
+      requireUser: vi.fn().mockResolvedValue(demoUser),
+      isDemoUser: vi.fn(() => true),
+    };
+    let requiredRoles: string[] | undefined = ['manufacturer_owner'];
+    const reflector = {
+      getAllAndOverride: vi.fn((key: string) => {
+        if (key === IS_PUBLIC_KEY) return false;
+        if (key === ALLOW_PASSWORD_CHANGE_PENDING_KEY) return false;
+        if (key === ROLES_KEY) return requiredRoles;
+        return undefined;
+      }),
+    };
+
+    const guard = new AuthAndRolesGuard(
+      reflector as unknown as Reflector,
+      accessMock as unknown as AccessService,
+    );
+
+    await expect(guard.canActivate(makeExecutionContext({ method: 'GET' }))).resolves.toBe(true);
+    await expect(guard.canActivate(makeExecutionContext({ method: 'POST' }))).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(guard.canActivate(makeExecutionContext({ method: 'PATCH' }))).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(guard.canActivate(makeExecutionContext({ method: 'DELETE' }))).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    requiredRoles = ['platform_admin', 'manufacturer_owner', 'retailer_owner'];
+    await expect(guard.canActivate(makeExecutionContext({ method: 'GET' }))).resolves.toBe(true);
+
+    requiredRoles = ['platform_admin'];
+    await expect(guard.canActivate(makeExecutionContext({ method: 'GET' }))).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('isolates marketplace discovery between demo retailers and real production retailers', async () => {
+    const realUser = makeUser({ id: 'ret-real', email: 'buyer@real.test', role: 'retailer_owner', businessId: 'biz-real' });
+    const demoUser = makeUser({ id: 'ret-demo', email: 'demo.retailer@dairylink.demo', role: 'retailer_owner', businessId: 'biz-demo' });
+
+    const authMock = {
+      getUserFromRequest: vi.fn(),
+      isDemoEmail: vi.fn((email: string) => email === 'demo.retailer@dairylink.demo'),
+      getConfiguredDemoEmails: vi.fn(() => ({
+        enabled: true,
+        manufacturerEmail: 'demo.manufacturer@dairylink.demo',
+        retailerEmail: 'demo.retailer@dairylink.demo',
+      })),
+    };
+    const prismaMock = {
+      business: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'biz-1', status: 'approved', type: 'retailer' }),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      product: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+    };
+
+    const access = new AccessService(prismaMock as unknown as PrismaService, authMock as unknown as AuthService);
+    const catalog = new CatalogService(prismaMock as unknown as PrismaService, access);
+
+    await catalog.discoverManufacturers({ __authUser: realUser }, {});
+    expect(prismaMock.business.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          users: { none: { email: 'demo.manufacturer@dairylink.demo' } },
+        }),
+      }),
+    );
+
+    await catalog.discoverManufacturers({ __authUser: demoUser }, {});
+    expect(prismaMock.business.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          users: { some: { email: 'demo.manufacturer@dairylink.demo' } },
+        }),
+      }),
+    );
+
+    await catalog.discoverProducts({ __authUser: demoUser }, {});
+    expect(prismaMock.product.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          business: expect.objectContaining({
+            users: { some: { email: 'demo.manufacturer@dairylink.demo' } },
+          }),
+        }),
+      }),
+    );
   });
 });

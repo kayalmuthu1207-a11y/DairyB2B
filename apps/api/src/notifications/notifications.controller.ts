@@ -1,8 +1,8 @@
 import { Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
-import { Roles } from '../common/auth.decorators';
-import { RetailerDashboardQueryDto } from './notifications.dto';
-import { NotificationsService } from './notifications.service';
+import { Roles } from '../common/auth.decorators.js';
+import { RetailerDashboardQueryDto } from './notifications.dto.js';
+import { NotificationsService } from './notifications.service.js';
 
 @Controller()
 export class NotificationsController {

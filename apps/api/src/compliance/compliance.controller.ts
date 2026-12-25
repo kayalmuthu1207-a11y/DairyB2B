@@ -1,15 +1,15 @@
 import { Body, Controller, Get, Param, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
-import { Roles } from '../common/auth.decorators';
-import { applySecureDownloadHeaders, MAX_UPLOAD_BYTES } from '../common/upload.security';
+import { Roles } from '../common/auth.decorators.js';
+import { applySecureDownloadHeaders, MAX_UPLOAD_BYTES, streamPrivateFile } from '../common/upload.security.js';
 import {
   AdminListComplianceQueryDto,
   AdminReviewComplianceDto,
   AttachComplianceDocumentDto,
   CreateComplianceRecordDto,
-} from './compliance.dto';
-import { ComplianceService } from './compliance.service';
+} from './compliance.dto.js';
+import { ComplianceService } from './compliance.service.js';
 
 @Controller()
 export class ComplianceController {
@@ -52,7 +52,7 @@ export class ComplianceController {
       mimeType: file.mimeType,
       fallbackName: 'compliance-document',
     });
-    res.send(file.buffer);
+    streamPrivateFile(res, file.buffer);
   }
 
   @Roles('platform_admin')

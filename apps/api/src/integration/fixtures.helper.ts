@@ -1,8 +1,8 @@
 import * as argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
-import type { AuthService } from '../auth/auth.service';
-import type { PrismaService } from '../prisma/prisma.service';
-import type { QaCleanupTracker } from './test-db.helper';
+import type { AuthService } from '../auth/auth.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import type { QaCleanupTracker } from './test-db.helper.js';
 
 export interface MockExpressRes {
   cookies: Record<string, string>;

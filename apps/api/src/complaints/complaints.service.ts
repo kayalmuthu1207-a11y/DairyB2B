@@ -1,20 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { ComplaintStatus, ComplaintType, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { AccessService } from '../common/access.service';
-import { isNonEmptyString, throwApiError } from '../common/errors';
-import { resolveContainedUploadPath, validateAndDecodeUpload } from '../common/upload.security';
-import { PrismaService } from '../prisma/prisma.service';
-
-const COMPLAINT_UPLOAD_DIR = resolve(process.cwd(), 'uploads', 'complaints');
+import { AccessService } from '../common/access.service.js';
+import { FileStorageService } from '../common/file-storage.service.js';
+import { UploadsService } from '../common/uploads.service.js';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
+import { validateAndDecodeUpload } from '../common/upload.security.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
 export class ComplaintsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly accessService: AccessService,
+    private readonly storage: FileStorageService,
+    private readonly uploads: UploadsService,
   ) {}
 
   async listComplaints(req: any) {
@@ -210,18 +210,18 @@ export class ComplaintsService {
       throwApiError(409, 'invalid_complaint_state', 'Cannot attach evidence to a resolved complaint.');
     }
 
+    const upload = await this.uploads.resolve(user.id, file, body);
     const validated = validateAndDecodeUpload({
-      file,
-      body,
+      file: upload.file,
+      body: upload.body,
       defaultBaseName: 'complaint-evidence',
     });
 
-    await mkdir(COMPLAINT_UPLOAD_DIR, { recursive: true });
     const storageKey = `${complaint.id}-${randomUUID()}.${validated.extension}`;
-    const targetPath = resolveContainedUploadPath(COMPLAINT_UPLOAD_DIR, storageKey);
-    await writeFile(targetPath, validated.buffer);
 
     return this.prisma.$transaction(async (tx) => {
+      await this.uploads.consume(tx, user.id, upload.sessionId);
+      await this.storage.put(tx, storageKey, validated.buffer);
       const evidence = await tx.complaintEvidence.create({
         data: {
           complaintId: complaint.id,
@@ -284,8 +284,7 @@ export class ComplaintsService {
       throwApiError(404, 'complaint_evidence_not_found', 'Complaint evidence not found.');
     }
 
-    const filePath = resolveContainedUploadPath(COMPLAINT_UPLOAD_DIR, evidence.storageKey);
-    const content = await readFile(filePath).catch(() => null);
+    const content = await this.storage.get(evidence.storageKey, 'complaints');
     if (!content) {
       throwApiError(404, 'complaint_evidence_not_found', 'Evidence file could not be located on disk.');
     }

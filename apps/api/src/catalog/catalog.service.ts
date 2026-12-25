@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, ProductStatus, VariantStatus } from '@prisma/client';
-import { AccessService } from '../common/access.service';
-import { isNonEmptyString, throwApiError } from '../common/errors';
-import { PrismaService } from '../prisma/prisma.service';
+import { AccessService } from '../common/access.service.js';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
 export class CatalogService {
@@ -656,7 +656,8 @@ export class CatalogService {
   }
 
   async discoverManufacturers(req: any, query: { q?: string; city?: string; state?: string }) {
-    await this.requireDiscoveryAccess(req);
+    const viewer = await this.requireDiscoveryAccess(req);
+    const demoScope = this.accessService.getDiscoveryManufacturerScope?.(viewer) ?? {};
 
     const q = query.q?.trim();
     const city = query.city?.trim();
@@ -664,6 +665,7 @@ export class CatalogService {
 
     const manufacturers = await this.prisma.business.findMany({
       where: {
+        ...demoScope,
         type: 'manufacturer',
         status: 'approved',
         ...(q
@@ -703,10 +705,12 @@ export class CatalogService {
   }
 
   async discoverManufacturerById(req: any, manufacturerId: string) {
-    await this.requireDiscoveryAccess(req);
+    const viewer = await this.requireDiscoveryAccess(req);
+    const demoScope = this.accessService.getDiscoveryManufacturerScope?.(viewer) ?? {};
 
     const manufacturer = await this.prisma.business.findFirst({
       where: {
+        ...demoScope,
         id: manufacturerId,
         type: 'manufacturer',
         status: 'approved',
@@ -737,7 +741,8 @@ export class CatalogService {
     req: any,
     query: { q?: string; categoryId?: string; manufacturerId?: string; brandName?: string; city?: string; state?: string },
   ) {
-    await this.requireDiscoveryAccess(req);
+    const viewer = await this.requireDiscoveryAccess(req);
+    const demoScope = this.accessService.getDiscoveryManufacturerScope?.(viewer) ?? {};
 
     const q = query.q?.trim();
     const city = query.city?.trim();
@@ -746,6 +751,7 @@ export class CatalogService {
     const where: Prisma.ProductWhereInput = {
       status: 'published',
       business: {
+        ...demoScope,
         type: 'manufacturer',
         status: 'approved',
         ...(city || state

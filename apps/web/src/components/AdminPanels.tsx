@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { isDemoRepositoryEnabled, requestApi, signOut, type AuthSession } from '../lib/api';
+import { isDemoRepositoryEnabled, requestApi, type AuthSession } from '../lib/api';
+import { EmailVerificationBanner, SessionLogoutActions } from './AuthRecoveryPages';
 import {
   badgeClassForStatus,
   formatEnumLabel,
@@ -89,7 +90,6 @@ export function AdminWorkspacePanel({ session }: { session: AuthSession }) {
   const [typeFilter, setTypeFilter] = useState<'all' | 'manufacturer' | 'retailer'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [isSigningOut, setIsSigningOut] = useState(false);
 
   const [selectedBusiness, setSelectedBusiness] = useState<AdminBusinessRecord | null>(null);
   const [pendingAction, setPendingAction] = useState<{
@@ -290,17 +290,6 @@ export function AdminWorkspacePanel({ session }: { session: AuthSession }) {
     }
   }
 
-  async function handleSignOut() {
-    setIsSigningOut(true);
-    try {
-      await signOut();
-      queryClient.clear();
-      window.location.assign('/');
-    } finally {
-      setIsSigningOut(false);
-    }
-  }
-
   const detailBusiness = businessDetailQuery.data ?? selectedBusiness;
 
   return (
@@ -404,9 +393,10 @@ export function AdminWorkspacePanel({ session }: { session: AuthSession }) {
             <span className="workspace-role-chip">Admin</span>
           </div>
           <span>{session.user.email}</span>
-          <button type="button" className="text-button" onClick={handleSignOut} disabled={isSigningOut}>
-            {isSigningOut ? 'Signing out…' : 'Sign out'}
-          </button>
+          <SessionLogoutActions
+            accessToken={session.accessToken}
+            onSignedOut={() => queryClient.clear()}
+          />
         </div>
       </aside>
 
@@ -440,6 +430,8 @@ export function AdminWorkspacePanel({ session }: { session: AuthSession }) {
             )}
           </div>
         </header>
+
+        <EmailVerificationBanner user={session.user} />
 
         {demoEnabled && (
           <div className="demo-mode-banner">

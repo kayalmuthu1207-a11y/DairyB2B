@@ -9,10 +9,11 @@ import {
   IsString,
   MaxLength,
   Min,
+  Max,
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { trimString } from '../common/dto.helpers';
+import { trimString } from '../common/dto.helpers.js';
 
 export class CartItemInputDto {
   @Transform(trimString)
@@ -23,6 +24,7 @@ export class CartItemInputDto {
 
   @IsInt()
   @Min(1)
+  @Max(1000000)
   quantity!: number;
 }
 

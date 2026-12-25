@@ -8,7 +8,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { trimString } from '../common/dto.helpers';
+import { trimString } from '../common/dto.helpers.js';
 
 export class CreateComplianceRecordDto {
   @Transform(trimString)
@@ -43,6 +43,10 @@ export class CreateComplianceRecordDto {
 }
 
 export class AttachComplianceDocumentDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  uploadId?: string;
   @IsOptional()
   @Transform(trimString)
   @IsString()

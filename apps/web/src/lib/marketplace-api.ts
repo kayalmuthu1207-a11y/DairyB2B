@@ -6,6 +6,27 @@ import {
   type AppRole,
 } from './api';
 
+async function uploadPrivateFile<T>(path: string, token: string, file: File): Promise<T> {
+  if (file.size <= 2 * 1024 * 1024) {
+    const form = new FormData();
+    form.append('file', file);
+    return requestMultipartApi<T>(path, token, form);
+  }
+  if (file.size > 5 * 1024 * 1024) throw new Error('File must be at most 5 MB.');
+  const session = await requestApi<{ id: string; partBytes: number }>('/uploads', token, {
+    method: 'POST', body: JSON.stringify({ fileName: file.name, mimeType: file.type, byteSize: file.size }),
+  });
+  for (let offset = 0, index = 0; offset < file.size; offset += session.partBytes, index++) {
+    const bytes = new Uint8Array(await file.slice(offset, offset + session.partBytes).arrayBuffer());
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    await requestApi(`/uploads/${session.id}/parts/${index}`, token, {
+      method: 'PUT', body: JSON.stringify({ base64: btoa(binary) }),
+    });
+  }
+  return requestApi<T>(path, token, { method: 'POST', body: JSON.stringify({ uploadId: session.id }) });
+}
+
 export type LiveCategory = {
   id: string;
   name: string;
@@ -744,9 +765,7 @@ export const liveApi = {
   updateComplaint: (token: string, complaintId: string, body: { status: 'open' | 'in_review' | 'resolved'; resolutionNote?: string | null }) =>
     requestApi<LiveComplaint>(`/complaints/${complaintId}`, token, { method: 'PATCH', body: JSON.stringify(body) }),
   uploadComplaintEvidence: (token: string, complaintId: string, file: File) => {
-    const formData = new FormData();
-    formData.append('file', file);
-    return requestMultipartApi<LiveComplaintEvidence>(`/complaints/${complaintId}/evidence`, token, formData);
+    return uploadPrivateFile<LiveComplaintEvidence>(`/complaints/${complaintId}/evidence`, token, file);
   },
   downloadComplaintEvidence: (token: string, evidenceId: string, fileName: string) =>
     downloadProtectedFile(`/complaints/evidence/${evidenceId}`, token, fileName),
@@ -756,9 +775,7 @@ export const liveApi = {
   createCompliance: (token: string, body: Record<string, unknown>) =>
     requestApi<LiveComplianceRecord>('/compliance', token, { method: 'POST', body: JSON.stringify(body) }),
   uploadComplianceDocument: (token: string, recordId: string, file: File) => {
-    const formData = new FormData();
-    formData.append('file', file);
-    return requestMultipartApi<LiveComplianceRecord>(`/compliance/${recordId}/document`, token, formData);
+    return uploadPrivateFile<LiveComplianceRecord>(`/compliance/${recordId}/document`, token, file);
   },
   downloadComplianceDocument: (token: string, recordId: string, fileName: string) =>
     downloadProtectedFile(`/compliance/documents/${recordId}`, token, fileName),

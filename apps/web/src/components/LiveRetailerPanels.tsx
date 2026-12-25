@@ -254,6 +254,7 @@ export function LiveRetailerBrowsePanel({
   isApproved?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [manufacturerId, setManufacturerId] = useState(initialManufacturerId);
@@ -354,6 +355,11 @@ export function LiveRetailerBrowsePanel({
 
   return (
     <div className="workspace-content">
+      {isDemoUser && (
+        <div className="review-notice">
+          Read-only demo: Browsing wholesale products is enabled, and cart additions are disabled.
+        </div>
+      )}
       {feedback && (
         <p className={`form-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>
           {feedback.message}
@@ -535,16 +541,18 @@ export function LiveRetailerBrowsePanel({
                     <button
                       type="button"
                       className="button button-primary button-sm"
-                      disabled={addingVariantId === activeVariant.id || !activeVariant.isAvailableAtAnyUnit}
+                      disabled={isDemoUser || addingVariantId === activeVariant.id || !activeVariant.isAvailableAtAnyUnit}
                       onClick={() => void addVariantToCart(product, activeVariant)}
                     >
-                      {addingVariantId === activeVariant.id
-                        ? 'Updating…'
-                        : !activeVariant.isAvailableAtAnyUnit
-                          ? 'Unavailable at active units'
-                          : inCartQty > 0
-                            ? `Add +${activeVariant.quantityIncrement ?? activeVariant.moq} (${inCartQty} in cart)`
-                            : `Add MOQ (${activeVariant.moq})`}
+                      {isDemoUser
+                        ? 'Read-only demo'
+                        : addingVariantId === activeVariant.id
+                          ? 'Updating…'
+                          : !activeVariant.isAvailableAtAnyUnit
+                            ? 'Unavailable at active units'
+                            : inCartQty > 0
+                              ? `Add +${activeVariant.quantityIncrement ?? activeVariant.moq} (${inCartQty} in cart)`
+                              : `Add MOQ (${activeVariant.moq})`}
                     </button>
                   </div>
                 </div>
@@ -797,6 +805,7 @@ export function LiveRetailerCartPanel({
   isApproved?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const isOwner = session.user.role === 'retailer_owner';
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'prepaid' | 'pay_on_delivery' | 'business_credit'>('pay_on_delivery');
@@ -834,7 +843,7 @@ export function LiveRetailerCartPanel({
         paymentMethod,
         retailerBranchId: activeBranchId || null,
       }),
-    enabled: isApproved && Boolean(cart && cart.items.length > 0),
+    enabled: !isDemoUser && isApproved && Boolean(cart && cart.items.length > 0),
     retry: false,
   });
 
@@ -945,10 +954,16 @@ export function LiveRetailerCartPanel({
                 <p className="eyebrow eyebrow-dark">Supplier: {cart.manufacturerBusiness?.displayName ?? 'Dairy manufacturer'}</p>
                 <h2>Order items ({cart.items.length})</h2>
               </div>
-              <button type="button" className="button button-ghost button-sm" disabled={isMutating} onClick={() => void handleClearCart()}>
+              <button type="button" className="button button-ghost button-sm" disabled={isDemoUser || isMutating} onClick={() => void handleClearCart()}>
                 Clear cart
               </button>
             </div>
+
+            {isDemoUser && (
+              <div className="review-notice">
+                Read-only demo: Cart modifications, quoting, and wholesale checkout are disabled.
+              </div>
+            )}
 
             <div className="ret-cart-list">
               {cart.items.map((item) => {
@@ -971,7 +986,7 @@ export function LiveRetailerCartPanel({
                         <button
                           type="button"
                           className="ret-qty-btn"
-                          disabled={isMutating}
+                          disabled={isDemoUser || isMutating}
                           onClick={() =>
                             void updateVariantQuantity(
                               item.variantId,
@@ -985,7 +1000,7 @@ export function LiveRetailerCartPanel({
                         <button
                           type="button"
                           className="ret-qty-btn"
-                          disabled={isMutating}
+                          disabled={isDemoUser || isMutating}
                           onClick={() => void updateVariantQuantity(item.variantId, item.quantity + step)}
                         >
                           +
@@ -1020,7 +1035,7 @@ export function LiveRetailerCartPanel({
 
               <label className="form-field">
                 <span>Receiving branch</span>
-                <select value={activeBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} required>
+                <select value={activeBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} disabled={isDemoUser} required>
                   <option value="">Select branch…</option>
                   {activeBranches.map((b) => (
                     <option key={b.id} value={b.id}>{b.name}</option>
@@ -1032,6 +1047,7 @@ export function LiveRetailerCartPanel({
                 <span>Payment method (simulated)</span>
                 <select
                   value={paymentMethod}
+                  disabled={isDemoUser}
                   onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
                 >
                   <option value="pay_on_delivery">Pay on delivery (Simulated)</option>
@@ -1097,10 +1113,10 @@ export function LiveRetailerCartPanel({
             <button
               type="button"
               className="button button-primary button-large"
-              disabled={isCheckingOut || quoteQuery.isLoading || quoteQuery.isError || !activeBranchId}
+              disabled={isDemoUser || isCheckingOut || quoteQuery.isLoading || quoteQuery.isError || !activeBranchId}
               onClick={() => void handleCheckout()}
             >
-              {isCheckingOut ? 'Submitting order…' : 'Place wholesale order'}
+              {isDemoUser ? 'Read-only demo' : isCheckingOut ? 'Submitting order…' : 'Place wholesale order'}
             </button>
           </section>
         </div>
@@ -1124,6 +1140,7 @@ export function LiveRetailerOrdersPanel({
   onDismissOrderNotice?: () => void;
 }) {
   const queryClient = useQueryClient();
+  const isDemoUser = Boolean(session.user.isDemo);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState(mode === 'tracking' ? 'active_deliveries' : 'all');
@@ -1438,7 +1455,8 @@ export function LiveRetailerOrdersPanel({
                   </div>
 
                   <div className="admin-actions">
-                    {order.payment?.method === 'prepaid' &&
+                    {!isDemoUser &&
+                      order.payment?.method === 'prepaid' &&
                       order.payment.status === 'awaiting_payment' &&
                       !['rejected', 'cancelled', 'exception'].includes(order.status) && (
                         <button
@@ -1451,7 +1469,7 @@ export function LiveRetailerOrdersPanel({
                         </button>
                     )}
 
-                    {(order.status === 'submitted' || canRequestCancel) && (
+                    {!isDemoUser && (order.status === 'submitted' || canRequestCancel) && (
                       <button
                         type="button"
                         className="button button-secondary button-sm"
@@ -1465,7 +1483,7 @@ export function LiveRetailerOrdersPanel({
                       </button>
                     )}
 
-                    {canComplain && (
+                    {!isDemoUser && canComplain && (
                       <button
                         type="button"
                         className="button button-ghost button-sm"

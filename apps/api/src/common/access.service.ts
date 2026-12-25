@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Business, Prisma, User } from '@prisma/client';
-import { AuthService } from '../auth/auth.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { throwApiError } from './errors';
+import { AuthService } from '../auth/auth.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { throwApiError } from './errors.js';
 
 @Injectable()
 export class AccessService {
@@ -10,6 +10,26 @@ export class AccessService {
     private readonly prisma: PrismaService,
     private readonly authService: AuthService,
   ) {}
+
+  isDemoUser(user: Pick<User, 'email' | 'role'>): boolean {
+    if (user.role === 'platform_admin') {
+      return false;
+    }
+    return Boolean(this.authService.isDemoEmail?.(user.email));
+  }
+
+  getDiscoveryManufacturerScope(user: Pick<User, 'email' | 'role'>): Prisma.BusinessWhereInput {
+    const demoCfg = this.authService.getConfiguredDemoEmails?.();
+    const demoMfgEmail = demoCfg?.enabled ? demoCfg.manufacturerEmail : '';
+
+    if (this.isDemoUser(user)) {
+      return demoMfgEmail
+        ? { users: { some: { email: demoMfgEmail } } }
+        : { id: '__demo_unavailable__' };
+    }
+
+    return demoMfgEmail ? { users: { none: { email: demoMfgEmail } } } : {};
+  }
 
   async requireUser(req: any, allowPasswordChangePending = false): Promise<User> {
     const cachedUser = req?.__authUser as User | undefined;

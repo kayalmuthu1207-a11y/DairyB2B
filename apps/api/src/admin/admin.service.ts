@@ -1,8 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuthService } from '../auth/auth.service';
-import { AccessService } from '../common/access.service';
-import { throwApiError } from '../common/errors';
-import { PrismaService } from '../prisma/prisma.service';
+import { AuthService } from '../auth/auth.service.js';
+import { AccessService } from '../common/access.service.js';
+import { throwApiError } from '../common/errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 const SAFE_USER_SELECT = {
   id: true,

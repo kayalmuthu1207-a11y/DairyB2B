@@ -1,21 +1,22 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { resolve } from 'node:path';
-import { AdminModule } from './admin/admin.module';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
-import { AuthModule } from './auth/auth.module';
-import { BusinessModule } from './business/business.module';
-import { CatalogModule } from './catalog/catalog.module';
-import { CommonModule } from './common/common.module';
-import { ComplaintsModule } from './complaints/complaints.module';
-import { ComplianceModule } from './compliance/compliance.module';
-import { DeliveryModule } from './delivery/delivery.module';
-import { InventoryModule } from './inventory/inventory.module';
-import { NotificationsModule } from './notifications/notifications.module';
-import { OrdersModule } from './orders/orders.module';
-import { PaymentsModule } from './payments/payments.module';
-import { PrismaModule } from './prisma/prisma.module';
+import { AdminModule } from './admin/admin.module.js';
+import { AppController } from './app.controller.js';
+import { AppService } from './app.service.js';
+import { AuthModule } from './auth/auth.module.js';
+import { BusinessModule } from './business/business.module.js';
+import { CatalogModule } from './catalog/catalog.module.js';
+import { CommonModule } from './common/common.module.js';
+import { ComplaintsModule } from './complaints/complaints.module.js';
+import { ComplianceModule } from './compliance/compliance.module.js';
+import { DeliveryModule } from './delivery/delivery.module.js';
+import { InventoryModule } from './inventory/inventory.module.js';
+import { MailerModule } from './mailer/mailer.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { OrdersModule } from './orders/orders.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
+import { PrismaModule } from './prisma/prisma.module.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { PrismaModule } from './prisma/prisma.module';
       envFilePath: [resolve(process.cwd(), '.env'), resolve(process.cwd(), '../../.env')],
     }),
     PrismaModule,
+    MailerModule,
     AuthModule,
     CommonModule,
     BusinessModule,

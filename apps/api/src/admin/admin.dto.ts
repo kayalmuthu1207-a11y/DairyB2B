@@ -7,7 +7,7 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
-import { trimLowerString, trimString } from '../common/dto.helpers';
+import { trimLowerString, trimString } from '../common/dto.helpers.js';
 
 export class AdminListBusinessesQueryDto {
   @IsOptional()

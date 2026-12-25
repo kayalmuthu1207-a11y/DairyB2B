@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import { basename, resolve, sep } from 'node:path';
-import { throwApiError } from './errors';
+import { Readable } from 'node:stream';
+import { throwApiError } from './errors.js';
 
 export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'application/pdf',
@@ -128,4 +129,13 @@ export function applySecureDownloadHeaders(
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+}
+
+// Stream without a Content-Length so large private files are not sent as a buffered response.
+export function streamPrivateFile(res: Response, data: Buffer) {
+  const chunks: Buffer[] = [];
+  for (let offset = 0; offset < data.length; offset += 64 * 1024) {
+    chunks.push(data.subarray(offset, offset + 64 * 1024));
+  }
+  Readable.from(chunks).pipe(res);
 }

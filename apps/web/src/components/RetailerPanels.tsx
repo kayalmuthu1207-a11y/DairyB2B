@@ -1250,7 +1250,9 @@ export function RetailerBranchesPanel({
   const [isSaving, setIsSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const isDemo = Boolean(session.user.isDemo);
   const isOwner = session.user.role === 'retailer_owner';
+  const canManage = isOwner && !isDemo;
   const liveMode = !isDemoRepositoryEnabled();
 
   async function toggleStatus(branch: RetailerBranch) {
@@ -1354,7 +1356,7 @@ export function RetailerBranchesPanel({
                     {location.contactPhone && <span>{location.contactPhone}</span>}
                   </div>
                 )}
-                {liveMode && isOwner && (
+                {liveMode && canManage && (
                   <div className="mfg-spaced-notice">
                     <button
                       type="button"
@@ -1376,7 +1378,7 @@ export function RetailerBranchesPanel({
         )}
       </section>
 
-      {isOwner ? (
+      {canManage ? (
         <section className="workspace-card">
           <p className="eyebrow eyebrow-dark">Add location</p>
           <h2>New retail branch</h2>
@@ -1398,6 +1400,10 @@ export function RetailerBranchesPanel({
             </div>
           </form>
         </section>
+      ) : isDemo ? (
+        <div className="review-notice">
+          Read-only demo: Adding or modifying retail branches is disabled.
+        </div>
       ) : (
         <StaffPermissionNotice
           title="Branch management restricted"
@@ -1422,7 +1428,8 @@ export function RetailerProfilePanel({
 }) {
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const editable = session.user.role === 'retailer_owner';
+  const isDemo = Boolean(session.user.isDemo);
+  const editable = session.user.role === 'retailer_owner' && !isDemo;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

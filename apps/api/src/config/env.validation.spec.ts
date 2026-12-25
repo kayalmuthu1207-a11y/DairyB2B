@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateEnvironment } from './env.validation';
+import { validateEnvironment } from './env.validation.js';
 
 function withEnv(overrides: Record<string, string | undefined>, fn: () => ReturnType<typeof validateEnvironment>) {
   const previous = { ...process.env };
@@ -167,5 +167,176 @@ describe('validateEnvironment', () => {
       () => validateEnvironment(),
     );
     expect(cidrEnv.trustProxy).toEqual(['127.0.0.1', '10.0.0.0/8']);
+  });
+
+  it('validates MAILER_MODE, APP_BASE_URL, and SMTP configuration safely', () => {
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'development',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          MAILER_MODE: 'carrier_pigeon',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/MAILER_MODE must be one of/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'development',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          MAILER_MODE: 'smtp',
+          SMTP_HOST: '',
+          SMTP_PORT: '587',
+          EMAIL_FROM: 'noreply@dairylink.local',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/SMTP_HOST is required/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'development',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          MAILER_MODE: 'smtp',
+          SMTP_HOST: 'localhost',
+          SMTP_PORT: '1025',
+          EMAIL_FROM: 'noreply@dairylink.local',
+          SMTP_USER: 'smtp-user-only',
+          SMTP_PASSWORD: '',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/SMTP_USER and SMTP_PASSWORD/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          APP_BASE_URL: 'http://insecure.example.com',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/APP_BASE_URL must use https:\/\/ in production/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          MAILER_MODE: 'smtp',
+          APP_BASE_URL: 'https://dairylink.example.com',
+          EMAIL_FROM: 'noreply@dairylink.example.com',
+          SMTP_HOST: 'smtp.example.com',
+          SMTP_PORT: '587',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/SMTP_USER and SMTP_PASSWORD are required when MAILER_MODE=smtp in production/i);
+
+    const validProdSmtp = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+        MAILER_MODE: 'smtp',
+        APP_BASE_URL: 'https://dairylink.example.com/',
+        EMAIL_FROM: 'DairyLink <noreply@dairylink.example.com>',
+        SMTP_HOST: 'smtp.example.com',
+        SMTP_PORT: '587',
+        SMTP_USER: 'mailer-user',
+        SMTP_PASSWORD: 'SyntheticSmtpPassValue1',
+      },
+      () => validateEnvironment(),
+    );
+    expect(validProdSmtp.mailer).toEqual({
+      mode: 'smtp',
+      appBaseUrl: 'https://dairylink.example.com',
+      emailFrom: 'DairyLink <noreply@dairylink.example.com>',
+      smtpHost: 'smtp.example.com',
+      smtpPort: 587,
+      smtpSecure: false,
+      smtpUser: 'mailer-user',
+      smtpPassword: 'SyntheticSmtpPassValue1',
+    });
+  });
+
+  it('validates optional demo login configuration and rejects admin email collisions or weak passwords', () => {
+    const disabledDemo = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+      },
+      () => validateEnvironment(),
+    );
+    expect(disabledDemo.demo.enabled).toBe(false);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          DEMO_LOGIN_ENABLED: 'true',
+          DEMO_MANUFACTURER_EMAIL: baseEnv.INITIAL_ADMIN_EMAIL,
+          DEMO_MANUFACTURER_PASSWORD: 'SyntheticDemoMfgPass1',
+          DEMO_RETAILER_EMAIL: 'demo.retailer@dairylink.demo',
+          DEMO_RETAILER_PASSWORD: 'SyntheticDemoRetPass1',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/separate from INITIAL_ADMIN_EMAIL/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          DEMO_LOGIN_ENABLED: 'true',
+          DEMO_MANUFACTURER_EMAIL: 'demo.manufacturer@dairylink.demo',
+          DEMO_MANUFACTURER_PASSWORD: 'replace-with-demo-pass1',
+          DEMO_RETAILER_EMAIL: 'demo.retailer@dairylink.demo',
+          DEMO_RETAILER_PASSWORD: 'SyntheticDemoRetPass1',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/too weak/i);
+
+    const enabledDemo = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+        DEMO_LOGIN_ENABLED: 'true',
+        DEMO_MANUFACTURER_EMAIL: 'Demo.Mfg@DairyLink.Demo',
+        DEMO_MANUFACTURER_PASSWORD: 'SyntheticMfgPreview91!',
+        DEMO_RETAILER_EMAIL: 'Demo.Ret@DairyLink.Demo',
+        DEMO_RETAILER_PASSWORD: 'SyntheticRetPreview92!',
+      },
+      () => validateEnvironment(),
+    );
+    expect(enabledDemo.demo.enabled).toBe(true);
+    expect(enabledDemo.demo.manufacturerEmail).toBe('demo.mfg@dairylink.demo');
+    expect(enabledDemo.demo.retailerEmail).toBe('demo.ret@dairylink.demo');
   });
 });

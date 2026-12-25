@@ -1,8 +1,8 @@
 import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
 import { Request } from 'express';
-import { Roles } from '../common/auth.decorators';
-import { RecordDeliveryEventDto } from './delivery.dto';
-import { DeliveryService } from './delivery.service';
+import { Roles } from '../common/auth.decorators.js';
+import { RecordDeliveryEventDto } from './delivery.dto.js';
+import { DeliveryService } from './delivery.service.js';
 
 @Controller()
 export class DeliveryController {

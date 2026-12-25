@@ -1,14 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { ComplianceStatus, FssaiLicenceType } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { AccessService } from '../common/access.service';
-import { isNonEmptyString, throwApiError } from '../common/errors';
-import { resolveContainedUploadPath, validateAndDecodeUpload } from '../common/upload.security';
-import { PrismaService } from '../prisma/prisma.service';
-
-const COMPLIANCE_UPLOAD_DIR = resolve(process.cwd(), 'uploads', 'compliance');
+import { AccessService } from '../common/access.service.js';
+import { FileStorageService } from '../common/file-storage.service.js';
+import { UploadsService } from '../common/uploads.service.js';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
+import { validateAndDecodeUpload } from '../common/upload.security.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 function parseDateOnly(value: unknown, field: string): Date {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
@@ -35,6 +33,8 @@ export class ComplianceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly accessService: AccessService,
+    private readonly storage: FileStorageService,
+    private readonly uploads: UploadsService,
   ) {}
 
   private serializeRecord(record: any) {
@@ -162,19 +162,22 @@ export class ComplianceService {
       throwApiError(404, 'compliance_record_not_found', 'Compliance record not found.');
     }
 
+    const upload = await this.uploads.resolve(user.id, file, body);
     const validated = validateAndDecodeUpload({
-      file,
-      body,
+      file: upload.file,
+      body: upload.body,
       defaultBaseName: 'compliance-document',
     });
 
-    await mkdir(COMPLIANCE_UPLOAD_DIR, { recursive: true });
     const storageKey = `${existing.id}-${randomUUID()}.${validated.extension}`;
-    const targetPath = resolveContainedUploadPath(COMPLIANCE_UPLOAD_DIR, storageKey);
-    await writeFile(targetPath, validated.buffer);
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const resetForReReview = existing.status !== 'pending';
+      await tx.$queryRaw`SELECT "id" FROM "ComplianceRecord" WHERE "id" = ${existing.id} FOR UPDATE`;
+      const current = await tx.complianceRecord.findUniqueOrThrow({ where: { id: existing.id } });
+      await this.uploads.consume(tx, user.id, upload.sessionId);
+      await this.storage.put(tx, storageKey, validated.buffer);
+      if (current.documentStorageKey) await this.storage.remove(tx, current.documentStorageKey);
+      const resetForReReview = current.status !== 'pending';
       const saved = await tx.complianceRecord.update({
         where: { id: existing.id },
         data: {
@@ -213,11 +216,6 @@ export class ComplianceService {
       return saved;
     });
 
-    if (existing.documentStorageKey && existing.documentStorageKey !== storageKey) {
-      const oldPath = resolveContainedUploadPath(COMPLIANCE_UPLOAD_DIR, existing.documentStorageKey);
-      await unlink(oldPath).catch(() => undefined);
-    }
-
     return this.serializeRecord(updated);
   }
 
@@ -234,8 +232,7 @@ export class ComplianceService {
       throwApiError(404, 'compliance_document_not_found', 'Compliance document not found.');
     }
 
-    const filePath = resolveContainedUploadPath(COMPLIANCE_UPLOAD_DIR, record.documentStorageKey);
-    const content = await readFile(filePath).catch(() => null);
+    const content = await this.storage.get(record.documentStorageKey, 'compliance');
     if (!content) {
       throwApiError(404, 'compliance_document_not_found', 'Document file could not be located on disk.');
     }

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createMarketplaceFixture, makeAuthReq } from './fixtures.helper';
+import { createMarketplaceFixture, makeAuthReq } from './fixtures.helper.js';
 import {
   assertIsolatedQaDatabase,
   cleanupQaRecords,
@@ -7,7 +7,7 @@ import {
   createQaPrismaService,
   createQaServices,
   getApplicationRowCounts,
-} from './test-db.helper';
+} from './test-db.helper.js';
 
 describe('Integration: Credit limit and payment settlement concurrency (dairylink_test)', () => {
   const prisma = createQaPrismaService();

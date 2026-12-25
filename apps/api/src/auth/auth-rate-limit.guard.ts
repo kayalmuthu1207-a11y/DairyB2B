@@ -1,103 +1,46 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  HttpException,
-  HttpStatus,
-  Injectable,
-  SetMetadata,
-} from '@nestjs/common';
+import { CanActivate, ExecutionContext, HttpException, HttpStatus, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { isIP } from 'node:net';
+import { AuthRateLimitStore } from './auth-rate-limit.store.js';
 
 export const AUTH_RATE_LIMIT_KEY = 'authRateLimit';
-
 export interface AuthRateLimitOptions {
   action: string;
   limit: number;
   windowMs: number;
   includeEmail?: boolean;
 }
-
-/** Configures per-endpoint in-memory rate limiting for authentication routes. */
-export const AuthRateLimit = (options: AuthRateLimitOptions) =>
-  SetMetadata(AUTH_RATE_LIMIT_KEY, options);
-
-interface RateBucket {
-  count: number;
-  resetAt: number;
-}
-
-const MAX_BUCKETS = 10_000;
+export const AuthRateLimit = (options: AuthRateLimitOptions) => SetMetadata(AUTH_RATE_LIMIT_KEY, options);
 
 @Injectable()
 export class AuthRateLimitGuard implements CanActivate {
-  private readonly buckets = new Map<string, RateBucket>();
+  constructor(private readonly reflector: Reflector, private readonly store: AuthRateLimitStore) {}
 
-  constructor(private readonly reflector: Reflector) {}
-
-  private pruneExpired(now: number) {
-    if (this.buckets.size < MAX_BUCKETS) {
-      return;
-    }
-    for (const [key, bucket] of this.buckets.entries()) {
-      if (bucket.resetAt <= now) {
-        this.buckets.delete(key);
-      }
-    }
-    if (this.buckets.size >= MAX_BUCKETS) {
-      this.buckets.clear();
-    }
-  }
-
-  canActivate(context: ExecutionContext): boolean {
-    const config = this.reflector.getAllAndOverride<AuthRateLimitOptions>(
-      AUTH_RATE_LIMIT_KEY,
-      [context.getHandler(), context.getClass()],
-    );
-    if (!config) {
-      return true;
-    }
-
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const config = this.reflector.getAllAndOverride<AuthRateLimitOptions>(AUTH_RATE_LIMIT_KEY, [context.getHandler(), context.getClass()]);
+    if (!config) return true;
     const http = context.switchToHttp();
     const req = http.getRequest();
     const res = http.getResponse();
-
-    const ip = String(req?.ip ?? req?.socket?.remoteAddress ?? 'unknown');
-    const rawEmail =
-      config.includeEmail && typeof req?.body?.email === 'string'
-        ? req.body.email.trim().toLowerCase()
-        : '';
-    const bucketKey = rawEmail ? `${config.action}:${ip}:${rawEmail}` : `${config.action}:${ip}`;
-
-    const now = Date.now();
-    this.pruneExpired(now);
-
-    const existing = this.buckets.get(bucketKey);
-    if (!existing || existing.resetAt <= now) {
-      this.buckets.set(bucketKey, { count: 1, resetAt: now + config.windowMs });
-      return true;
-    }
-
-    if (existing.count >= config.limit) {
-      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
-      if (res && typeof res.setHeader === 'function') {
-        res.setHeader('Retry-After', String(retryAfterSec));
-      }
-      throw new HttpException(
-        {
-          statusCode: HttpStatus.TOO_MANY_REQUESTS,
-          code: 'too_many_requests',
+    // Vercel supplies this header at its edge. Ignore it on other hosts.
+    const vercelIp = process.env.VERCEL === '1' ? req?.headers?.['x-vercel-forwarded-for'] : undefined;
+    const ip = typeof vercelIp === 'string' && isIP(vercelIp)
+      ? vercelIp : String(req?.ip ?? req?.socket?.remoteAddress ?? 'unknown');
+    const email = config.includeEmail && typeof req?.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : '';
+    const keys = email
+      ? [[`${config.action}:ip:${ip}`, config.limit * 5], [`${config.action}:ip:${ip}:email:${email}`, config.limit]] as const
+      : [[`${config.action}:ip:${ip}`, config.limit]] as const;
+    for (const [key, limit] of keys) {
+      const bucket = await this.store.consume(key, config.windowMs, limit);
+      if (bucket.count > limit) {
+        const retryAfterSec = Math.max(1, Math.ceil((bucket.expiresAt.getTime() - Date.now()) / 1000));
+        res?.setHeader?.('Retry-After', String(retryAfterSec));
+        throw new HttpException({
+          statusCode: HttpStatus.TOO_MANY_REQUESTS, code: 'too_many_requests',
           message: `Too many ${config.action} attempts. Please retry in ${retryAfterSec} seconds.`,
-          error: {
-            code: 'too_many_requests',
-            message: `Too many ${config.action} attempts. Please retry in ${retryAfterSec} seconds.`,
-            details: [{ retryAfterSeconds: retryAfterSec }],
-          },
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+        }, HttpStatus.TOO_MANY_REQUESTS);
+      }
     }
-
-    existing.count += 1;
     return true;
   }
 }
