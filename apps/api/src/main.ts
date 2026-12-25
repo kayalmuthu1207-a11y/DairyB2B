@@ -1,10 +1,15 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import helmet from 'helmet';
+import helmetModule, { type HelmetOptions } from 'helmet';
+import type { RequestHandler } from 'express';
 import { AppModule } from './app.module.js';
 import { validateEnvironment } from './config/env.validation.js';
 import { enforceCookieOrigin } from './common/cookie-origin.js';
+
+// Helmet's ESM default is callable, but its CommonJS declarations can be
+// interpreted as a namespace under NodeNext on some build hosts.
+const helmet = helmetModule as unknown as (options?: HelmetOptions) => RequestHandler;
 
 async function bootstrap() {
   const env = validateEnvironment();
