@@ -110,3 +110,11 @@ export class ResendVerificationDto {
   @MaxLength(254)
   email!: string;
 }
+
+export class DemoLoginDto {
+  @Transform(trimString)
+  @IsIn(['manufacturer', 'retailer'], {
+    message: 'role must be manufacturer or retailer',
+  })
+  role!: 'manufacturer' | 'retailer';
+}

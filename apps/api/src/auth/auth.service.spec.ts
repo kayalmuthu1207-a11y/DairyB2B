@@ -1,4 +1,4 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import * as argon2 from 'argon2';
@@ -14,6 +14,7 @@ import { MailerService } from '../mailer/mailer.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   ChangePasswordDto,
+  DemoLoginDto,
   ForgotPasswordDto,
   RegisterDto,
   ResetPasswordDto,
@@ -24,12 +25,13 @@ import { AuthService } from './auth.service.js';
 const syntheticAccessSecret = 'k9P2mX7qR4vT8wZ1bN6cY3hJ5lD0gS4fQ2aE7uW9';
 const syntheticRefreshSecret = 'm4X8vN2pK6qR1tY5zB9cD3fH7jL0wP4sE8aU2nQ6';
 
-function createMockConfig(nodeEnv = 'test') {
-  const values: Record<string, string> = {
+function createMockConfig(nodeEnv = 'test', extra: Record<string, string | undefined> = {}) {
+  const values: Record<string, string | undefined> = {
     JWT_ACCESS_SECRET: syntheticAccessSecret,
     JWT_REFRESH_SECRET: syntheticRefreshSecret,
     NODE_ENV: nodeEnv,
     COOKIE_SAME_SITE: 'lax',
+    ...extra,
   };
   return {
     get: vi.fn((key: string) => values[key]),
@@ -53,12 +55,12 @@ function createMockMailer() {
 async function createAuthServiceWithMocks(
   prismaMock: Record<string, unknown>,
   mailerMock: Record<string, unknown> = createMockMailer(),
+  configMock: Record<string, unknown> = createMockConfig(),
 ) {
-  const mockConfig = createMockConfig();
   const moduleRef = await Test.createTestingModule({
     providers: [
       { provide: PrismaService, useValue: prismaMock },
-      { provide: ConfigService, useValue: mockConfig },
+      { provide: ConfigService, useValue: configMock },
       { provide: MailerService, useValue: mailerMock },
       {
         provide: AuthService,
@@ -623,5 +625,87 @@ describe('AuthService & Auth DTO validation (isolated)', () => {
       expect(mailArg.html).not.toContain('<script>');
       expect(mailArg.text).toContain(`Hello ${xssFullName},`);
     }
+  });
+
+  it('hides unprovisioned demo roles, rejects platform_admin demo escalation, and issues restricted sessions only for provisioned demo accounts', async () => {
+    const disabledService = await createAuthServiceWithMocks({ user: { findUnique: vi.fn() } });
+    await expect(disabledService.getDemoStatus()).resolves.toEqual({ enabled: false, roles: [] });
+    await expect(
+      disabledService.demoLogin({ role: 'manufacturer' }, createMockRes()),
+    ).rejects.toThrow(UnauthorizedException);
+
+    const badDto = plainToInstance(DemoLoginDto, { role: 'platform_admin' });
+    expect((await validate(badDto)).length).toBeGreaterThan(0);
+
+    const mfgDemoPass = 'SyntheticMfgPreview91!';
+    const retDemoPass = 'SyntheticRetPreview92!';
+    const mfgHash = await argon2.hash(mfgDemoPass);
+    const demoConfig = createMockConfig('production', {
+      INITIAL_ADMIN_EMAIL: 'admin@dairylink.local',
+      DEMO_LOGIN_ENABLED: 'true',
+      DEMO_MANUFACTURER_EMAIL: 'demo.manufacturer@dairylink.demo',
+      DEMO_MANUFACTURER_PASSWORD: mfgDemoPass,
+      DEMO_RETAILER_EMAIL: 'demo.retailer@dairylink.demo',
+      DEMO_RETAILER_PASSWORD: retDemoPass,
+    });
+
+    const mfgDbUser = {
+      id: 'demo-mfg-1',
+      email: 'demo.manufacturer@dairylink.demo',
+      passwordHash: mfgHash,
+      fullName: 'Aarav Demo',
+      phone: null,
+      role: 'manufacturer_owner' as const,
+      businessId: 'demo-biz-mfg',
+      mustChangePassword: false,
+      emailVerifiedAt: new Date(),
+      status: 'active' as const,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      business: { status: 'approved' },
+    };
+
+    const prismaMock = {
+      user: {
+        findUnique: vi.fn(async ({ where }: { where: { email?: string; id?: string } }) => {
+          if (where.email === 'demo.manufacturer@dairylink.demo' || where.id === 'demo-mfg-1') {
+            return mfgDbUser;
+          }
+          // Retailer intentionally unprovisioned
+          return null;
+        }),
+      },
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          refreshToken: { create: vi.fn().mockResolvedValue({ id: 'rt-demo-1' }) },
+          auditLog: { create: vi.fn().mockResolvedValue({}) },
+        }),
+      ),
+    };
+
+    const authService = await createAuthServiceWithMocks(prismaMock, createMockMailer(), demoConfig);
+    const status = await authService.getDemoStatus();
+    expect(status.enabled).toBe(true);
+    expect(status.roles).toHaveLength(1);
+    expect(status.roles[0]?.role).toBe('manufacturer');
+    expect(JSON.stringify(status)).not.toContain('demo.manufacturer@dairylink.demo');
+    expect(JSON.stringify(status)).not.toContain(mfgDemoPass);
+
+    const res = createMockRes();
+    const session = await authService.demoLogin({ role: 'manufacturer' }, res);
+    expect(session.user.isDemo).toBe(true);
+    expect(session.user).not.toHaveProperty('passwordHash');
+    expect(res.cookie).toHaveBeenCalledTimes(1);
+
+    await expect(
+      authService.demoLogin({ role: 'retailer' }, createMockRes()),
+    ).rejects.toThrow(UnauthorizedException);
+    await expect(
+      authService.changePassword('demo-mfg-1', {
+        currentPassword: mfgDemoPass,
+        newPassword: 'AnotherStrongPass1',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(authService.logoutAll('demo-mfg-1')).rejects.toThrow(ForbiddenException);
   });
 });

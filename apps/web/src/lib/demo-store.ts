@@ -180,6 +180,16 @@ export function demoSignIn(email: string, password: string): AuthSession {
   return session;
 }
 
+export function demoSignInByRole(role: 'manufacturer' | 'retailer'): AuthSession {
+  const state = load();
+  const targetRole = role === 'manufacturer' ? 'manufacturer_owner' : 'retailer_owner';
+  const account = state.accounts.find((item) => item.role === targetRole);
+  if (!account) throw new Error('Demo account is not configured.');
+  const session = sessionFor(account);
+  window.localStorage.setItem('dairylink-demo-session', JSON.stringify(session));
+  return session;
+}
+
 export function demoRestoreSession(): AuthSession {
   const raw = window.localStorage.getItem('dairylink-demo-session');
   if (!raw) throw new Error('No demo session.');

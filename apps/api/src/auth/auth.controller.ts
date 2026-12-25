@@ -4,6 +4,7 @@ import { AllowPasswordChangePending, Public } from '../common/auth.decorators.js
 import { AuthRateLimit, AuthRateLimitGuard } from './auth-rate-limit.guard.js';
 import {
   ChangePasswordDto,
+  DemoLoginDto,
   ForgotPasswordDto,
   LoginDto,
   RegisterDto,
@@ -34,6 +35,24 @@ export class AuthController {
   @Post('login')
   async login(@Body() body: LoginDto, @Res({ passthrough: true }) res: Response) {
     const session = await this.authService.login(body, res);
+    return {
+      data: session.user,
+      accessToken: session.accessToken,
+    };
+  }
+
+  @Public()
+  @Get('demo-status')
+  async demoStatus() {
+    return this.authService.getDemoStatus();
+  }
+
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @AuthRateLimit({ action: 'demo login', limit: 15, windowMs: 60_000 })
+  @Post('demo-login')
+  async demoLogin(@Body() body: DemoLoginDto, @Res({ passthrough: true }) res: Response) {
+    const session = await this.authService.demoLogin(body, res);
     return {
       data: session.user,
       accessToken: session.accessToken,

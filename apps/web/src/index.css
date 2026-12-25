@@ -5647,6 +5647,54 @@ summary:focus-visible {
   color: #b42318;
 }
 
+.sample-login-panel {
+  margin-top: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--ivory-soft);
+  padding: 14px 16px;
+}
+
+.sample-login-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.sample-login-head strong {
+  display: block;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.sample-login-head span {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.sample-login-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sample-login-btn {
+  justify-content: center;
+  width: 100%;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .sample-login-buttons {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

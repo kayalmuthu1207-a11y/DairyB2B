@@ -1,4 +1,12 @@
-import { demoRegister, demoRequest, demoRestoreSession, demoSignIn, demoSignOut, isDemoRepositoryEnabled } from './demo-store';
+import {
+  demoRegister,
+  demoRequest,
+  demoRestoreSession,
+  demoSignIn,
+  demoSignInByRole,
+  demoSignOut,
+  isDemoRepositoryEnabled,
+} from './demo-store';
 
 export type AppRole =
   | 'platform_admin'
@@ -16,7 +24,19 @@ export type AuthUser = {
   businessId: string | null;
   mustChangePassword: boolean;
   emailVerifiedAt?: string | null;
+  isDemo?: boolean;
   status: 'active' | 'disabled';
+};
+
+export type DemoRoleOption = {
+  role: 'manufacturer' | 'retailer';
+  label: string;
+  description: string;
+};
+
+export type DemoStatusResponse = {
+  enabled: boolean;
+  roles: DemoRoleOption[];
 };
 
 export type AuthSession = {
@@ -74,6 +94,9 @@ const CODE_MESSAGES: Record<string, string> = {
   business_already_exists: 'A business profile already exists for this account.',
   too_many_requests: 'Too many requests. Please wait a moment and try again.',
   invalid_or_expired_token: 'This link is invalid or has expired. Please request a new one.',
+  demo_read_only: 'Demo preview accounts are read-only and cannot modify records, files, staff, or passwords.',
+  demo_login_unavailable: 'Demo preview accounts are not currently provisioned on this server.',
+  demo_account_restricted: 'This action is restricted for demo preview accounts.',
 };
 
 function getErrorDetails(payload: unknown, status: number): { message: string; code?: string } {
@@ -286,6 +309,7 @@ function parseAuthSession(payload: unknown): AuthSession {
       businessId,
       mustChangePassword,
       emailVerifiedAt,
+      isDemo: payload.data.isDemo === true,
     },
   };
 }
@@ -337,6 +361,61 @@ export async function signIn(email: string, password: string): Promise<AuthSessi
     method: 'POST',
     body: JSON.stringify({ email, password }),
   }, undefined, false);
+  const session = parseAuthSession(payload);
+  retiredAccessTokens.clear();
+  refreshTerminalFailure = false;
+  activeAccessToken = session.accessToken;
+  return session;
+}
+
+const LOCAL_DEV_DEMO_ROLES: DemoRoleOption[] = [
+  {
+    role: 'manufacturer',
+    label: 'Manufacturer Demo',
+    description: 'Explore fictional manufacturer catalogue, inventory batches, and dispatch.',
+  },
+  {
+    role: 'retailer',
+    label: 'Retailer Demo',
+    description: 'Explore fictional retailer catalogue discovery, cart, and order tracking.',
+  },
+];
+
+export async function fetchDemoStatus(): Promise<DemoStatusResponse> {
+  if (isDemoRepositoryEnabled()) {
+    return { enabled: true, roles: LOCAL_DEV_DEMO_ROLES };
+  }
+  try {
+    const payload = await requestJsonRaw<unknown>('/auth/demo-status', {}, undefined, false);
+    if (!isRecord(payload) || payload.enabled !== true || !Array.isArray(payload.roles)) {
+      return { enabled: false, roles: [] };
+    }
+    const roles = payload.roles.filter(
+      (item): item is DemoRoleOption =>
+        isRecord(item) &&
+        (item.role === 'manufacturer' || item.role === 'retailer') &&
+        typeof item.label === 'string' &&
+        typeof item.description === 'string',
+    );
+    return { enabled: roles.length > 0, roles };
+  } catch {
+    return { enabled: false, roles: [] };
+  }
+}
+
+export async function signInAsDemo(role: 'manufacturer' | 'retailer'): Promise<AuthSession> {
+  if (isDemoRepositoryEnabled()) {
+    return demoSignInByRole(role);
+  }
+  const payload = await requestJsonRaw(
+    '/auth/demo-login',
+    {
+      method: 'POST',
+      body: JSON.stringify({ role }),
+    },
+    undefined,
+    false,
+  );
   const session = parseAuthSession(payload);
   retiredAccessTokens.clear();
   refreshTerminalFailure = false;

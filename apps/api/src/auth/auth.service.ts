@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -309,9 +310,191 @@ export class AuthService {
       businessId: user.businessId,
       mustChangePassword: user.mustChangePassword,
       emailVerifiedAt: user.emailVerifiedAt ?? null,
+      isDemo: this.isDemoEmail(user.email),
       status: user.status,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
+    };
+  }
+
+  private getDemoConfig() {
+    const enabled =
+      this.config.get<string>('DEMO_LOGIN_ENABLED')?.trim().toLowerCase() === 'true';
+    const adminEmail = (this.config.get<string>('INITIAL_ADMIN_EMAIL') ?? '').trim().toLowerCase();
+    const manufacturerEmail = (this.config.get<string>('DEMO_MANUFACTURER_EMAIL') ?? '')
+      .trim()
+      .toLowerCase();
+    const manufacturerPassword = this.config.get<string>('DEMO_MANUFACTURER_PASSWORD') ?? '';
+    const retailerEmail = (this.config.get<string>('DEMO_RETAILER_EMAIL') ?? '')
+      .trim()
+      .toLowerCase();
+    const retailerPassword = this.config.get<string>('DEMO_RETAILER_PASSWORD') ?? '';
+
+    return {
+      enabled,
+      adminEmail,
+      roles: [
+        {
+          role: 'manufacturer' as const,
+          expectedUserRole: 'manufacturer_owner' as const,
+          email: manufacturerEmail,
+          password: manufacturerPassword,
+          label: 'Manufacturer Demo',
+          description: 'Explore fictional Sunrise Demo Dairy catalogue, units, batches, and order dispatch.',
+        },
+        {
+          role: 'retailer' as const,
+          expectedUserRole: 'retailer_owner' as const,
+          email: retailerEmail,
+          password: retailerPassword,
+          label: 'Retailer Demo',
+          description: 'Explore fictional Valley Demo Grocers discovery, pricing tiers, credit, and orders.',
+        },
+      ],
+    };
+  }
+
+  public getConfiguredDemoEmails() {
+    const cfg = this.getDemoConfig();
+    return {
+      enabled: cfg.enabled,
+      manufacturerEmail: cfg.roles[0].email,
+      retailerEmail: cfg.roles[1].email,
+    };
+  }
+
+  public isDemoEmail(email: string | null | undefined): boolean {
+    const normalized = String(email ?? '').trim().toLowerCase();
+    if (!normalized) {
+      return false;
+    }
+    const cfg = this.getDemoConfig();
+    if (!cfg.enabled || (cfg.adminEmail && normalized === cfg.adminEmail)) {
+      return false;
+    }
+    return cfg.roles.some(
+      (entry) => Boolean(entry.email && entry.password) && entry.email === normalized,
+    );
+  }
+
+  public async getDemoStatus() {
+    const cfg = this.getDemoConfig();
+    if (!cfg.enabled) {
+      return { enabled: false, roles: [] as Array<{ role: 'manufacturer' | 'retailer'; label: string; description: string }> };
+    }
+
+    const availableRoles: Array<{ role: 'manufacturer' | 'retailer'; label: string; description: string }> = [];
+
+    for (const entry of cfg.roles) {
+      if (!entry.email || !entry.password || (cfg.adminEmail && entry.email === cfg.adminEmail)) {
+        continue;
+      }
+
+      const account = await this.prisma.user.findUnique({
+        where: { email: entry.email },
+        select: {
+          role: true,
+          status: true,
+          businessId: true,
+          mustChangePassword: true,
+          business: { select: { status: true } },
+        },
+      });
+
+      if (
+        account &&
+        account.status === 'active' &&
+        account.role !== 'platform_admin' &&
+        account.role === entry.expectedUserRole &&
+        !account.mustChangePassword &&
+        Boolean(account.businessId) &&
+        account.business?.status === 'approved'
+      ) {
+        availableRoles.push({
+          role: entry.role,
+          label: entry.label,
+          description: entry.description,
+        });
+      }
+    }
+
+    return {
+      enabled: availableRoles.length > 0,
+      roles: availableRoles,
+    };
+  }
+
+  public async demoLogin(input: { role?: string }, res: any): Promise<AuthSession> {
+    const requestedRole = String(input?.role ?? '').trim();
+    if (requestedRole !== 'manufacturer' && requestedRole !== 'retailer') {
+      throw new BadRequestException('role must be manufacturer or retailer');
+    }
+
+    const cfg = this.getDemoConfig();
+    const entry = cfg.roles.find((item) => item.role === requestedRole);
+    if (
+      !cfg.enabled ||
+      !entry ||
+      !entry.email ||
+      !entry.password ||
+      (cfg.adminEmail && entry.email === cfg.adminEmail)
+    ) {
+      throw new UnauthorizedException('demo_login_unavailable');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { email: entry.email },
+      include: { business: { select: { status: true } } },
+    });
+
+    const targetHash = user?.passwordHash ?? (await this.getDummyPasswordHash());
+    const validPassword = await argon2.verify(targetHash, entry.password).catch(() => false);
+
+    if (
+      !user ||
+      !validPassword ||
+      user.status !== 'active' ||
+      user.role === 'platform_admin' ||
+      user.role !== entry.expectedUserRole ||
+      user.mustChangePassword ||
+      !user.businessId ||
+      user.business?.status !== 'approved'
+    ) {
+      throw new UnauthorizedException('demo_login_unavailable');
+    }
+
+    const accessToken = this.signAccessToken(user);
+    const refreshTokenId = randomUUID();
+    const refreshToken = this.signRefreshToken(user, refreshTokenId);
+    const refreshHash = await this.hashRefreshToken(refreshToken);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.refreshToken.create({
+        data: {
+          id: refreshTokenId,
+          userId: user.id,
+          tokenHash: refreshHash,
+          expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          businessId: user.businessId,
+          action: 'demo_login',
+          entityType: 'user',
+          entityId: user.id,
+          metadata: { demoRole: requestedRole },
+        },
+      });
+    });
+
+    this.setRefreshCookie(res, refreshToken);
+
+    return {
+      user: this.serializeUser(user),
+      accessToken,
     };
   }
 
@@ -658,6 +841,9 @@ export class AuthService {
     }
 
     const user = await this.getUserById(userId);
+    if (this.isDemoEmail(user.email)) {
+      throw new ForbiddenException('demo_read_only');
+    }
     const validCurrent = await argon2.verify(user.passwordHash, currentPassword);
     if (!validCurrent) {
       throw new UnauthorizedException('invalid_credentials');
@@ -699,7 +885,7 @@ export class AuthService {
     }
 
     const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user || user.status !== 'active') {
+    if (!user || user.status !== 'active' || this.isDemoEmail(user.email)) {
       return {
         success: true,
         message: GENERIC_FORGOT_PASSWORD_MESSAGE,
@@ -909,7 +1095,7 @@ export class AuthService {
     }
 
     const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user || user.status !== 'active' || user.emailVerifiedAt) {
+    if (!user || user.status !== 'active' || user.emailVerifiedAt || this.isDemoEmail(user.email)) {
       return {
         success: true,
         message: GENERIC_RESEND_VERIFICATION_MESSAGE,
@@ -948,6 +1134,9 @@ export class AuthService {
 
   public async logoutAll(userId: string, res?: any) {
     const user = await this.getUserById(userId);
+    if (this.isDemoEmail(user.email)) {
+      throw new ForbiddenException('demo_read_only');
+    }
     const now = new Date();
 
     await this.prisma.$transaction(async (tx) => {

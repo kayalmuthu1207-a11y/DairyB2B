@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, signOutAllSessions } from './api';
+import { ApiError, fetchDemoStatus, signInAsDemo, signOutAllSessions } from './api';
 
 vi.mock('./demo-store', () => ({
   demoRegister: vi.fn(),
   demoRequest: vi.fn(),
   demoRestoreSession: vi.fn(),
   demoSignIn: vi.fn(),
+  demoSignInByRole: vi.fn(),
   demoSignOut: vi.fn(),
   isDemoRepositoryEnabled: () => false,
 }));
@@ -78,5 +79,52 @@ describe('signOutAllSessions expired token handling', () => {
     } satisfies Partial<ApiError>);
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('production demo login API client', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('returns disabled demo status safely when not provisioned or unavailable', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse(200, { enabled: false, roles: [] }),
+    );
+    await expect(fetchDemoStatus()).resolves.toEqual({ enabled: false, roles: [] });
+
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Network down'));
+    await expect(fetchDemoStatus()).resolves.toEqual({ enabled: false, roles: [] });
+  });
+
+  it('submits only role name to POST /auth/demo-login without embedding credentials', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse(200, {
+        accessToken: 'demo-jwt-token',
+        data: {
+          id: 'demo-mfg-1',
+          email: 'demo.manufacturer@dairylink.demo',
+          fullName: 'Aarav Demo',
+          phone: null,
+          role: 'manufacturer_owner',
+          businessId: 'demo-biz-mfg',
+          mustChangePassword: false,
+          emailVerifiedAt: null,
+          isDemo: true,
+          status: 'active',
+        },
+      }),
+    );
+
+    const session = await signInAsDemo('manufacturer');
+    expect(session.user.isDemo).toBe(true);
+    expect(session.user.role).toBe('manufacturer_owner');
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/auth/demo-login',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ role: 'manufacturer' }),
+      }),
+    );
   });
 });

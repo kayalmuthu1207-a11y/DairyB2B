@@ -13,6 +13,14 @@ export interface MailerEnv {
   smtpPassword: string;
 }
 
+export interface DemoEnv {
+  enabled: boolean;
+  manufacturerEmail: string;
+  manufacturerPassword: string;
+  retailerEmail: string;
+  retailerPassword: string;
+}
+
 export interface AppEnv {
   nodeEnv: string;
   port: number;
@@ -26,6 +34,7 @@ export interface AppEnv {
   cookieSameSite: CookieSameSite;
   trustProxy: TrustProxySetting;
   mailer: MailerEnv;
+  demo: DemoEnv;
 }
 
 const requiredEnvKeys = [
@@ -226,6 +235,78 @@ export function validateMailerEnvironment(nodeEnv: string, corsOrigin: string): 
   };
 }
 
+const DEMO_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateDemoPassword(
+  name: 'DEMO_MANUFACTURER_PASSWORD' | 'DEMO_RETAILER_PASSWORD',
+  raw: string,
+  nodeEnv: string,
+): string {
+  if (raw.length < 12 || raw.length > 72 || !/[A-Za-z]/.test(raw) || !/[0-9]/.test(raw)) {
+    throw new Error(`${name} must be 12-72 characters with at least one letter and one number when DEMO_LOGIN_ENABLED=true.`);
+  }
+  if (nodeEnv === 'production') {
+    const lower = raw.toLowerCase();
+    const matchesWeakFragment = WEAK_SECRET_FRAGMENTS.some((fragment) => lower.includes(fragment));
+    const uniqueChars = new Set(raw).size;
+    if (matchesWeakFragment || uniqueChars < 8) {
+      throw new Error(
+        `${name} is too weak or uses a default/example value for production.`,
+      );
+    }
+  }
+  return raw;
+}
+
+export function validateDemoEnvironment(nodeEnv: string, initialAdminEmail: string): DemoEnv {
+  const rawEnabled = process.env.DEMO_LOGIN_ENABLED?.trim().toLowerCase();
+  if (rawEnabled !== undefined && rawEnabled !== '' && rawEnabled !== 'true' && rawEnabled !== 'false') {
+    throw new Error('DEMO_LOGIN_ENABLED must be either "true" or "false" when specified.');
+  }
+
+  const enabled = rawEnabled === 'true';
+  if (!enabled) {
+    return {
+      enabled: false,
+      manufacturerEmail: '',
+      manufacturerPassword: '',
+      retailerEmail: '',
+      retailerPassword: '',
+    };
+  }
+
+  const manufacturerEmail = (process.env.DEMO_MANUFACTURER_EMAIL ?? '').trim().toLowerCase();
+  const retailerEmail = (process.env.DEMO_RETAILER_EMAIL ?? '').trim().toLowerCase();
+  const manufacturerPassword = process.env.DEMO_MANUFACTURER_PASSWORD ?? '';
+  const retailerPassword = process.env.DEMO_RETAILER_PASSWORD ?? '';
+
+  if (!DEMO_EMAIL_REGEX.test(manufacturerEmail)) {
+    throw new Error('DEMO_MANUFACTURER_EMAIL must be a valid email address when DEMO_LOGIN_ENABLED=true.');
+  }
+  if (!DEMO_EMAIL_REGEX.test(retailerEmail)) {
+    throw new Error('DEMO_RETAILER_EMAIL must be a valid email address when DEMO_LOGIN_ENABLED=true.');
+  }
+
+  const normalizedAdmin = initialAdminEmail.trim().toLowerCase();
+  if (manufacturerEmail === normalizedAdmin || retailerEmail === normalizedAdmin) {
+    throw new Error('Demo account emails must be separate from INITIAL_ADMIN_EMAIL.');
+  }
+  if (manufacturerEmail === retailerEmail) {
+    throw new Error('DEMO_MANUFACTURER_EMAIL and DEMO_RETAILER_EMAIL must be distinct.');
+  }
+
+  validateDemoPassword('DEMO_MANUFACTURER_PASSWORD', manufacturerPassword, nodeEnv);
+  validateDemoPassword('DEMO_RETAILER_PASSWORD', retailerPassword, nodeEnv);
+
+  return {
+    enabled: true,
+    manufacturerEmail,
+    manufacturerPassword,
+    retailerEmail,
+    retailerPassword,
+  };
+}
+
 export function validateEnvironment(): AppEnv {
   // Prefer the connected Neon pool for the dedicated feature Preview.
   if (process.env.VERCEL_ENV === 'preview' &&
@@ -273,6 +354,7 @@ export function validateEnvironment(): AppEnv {
 
   const trustProxy = parseTrustProxy();
   const mailer = validateMailerEnvironment(nodeEnv, process.env.CORS_ORIGIN!);
+  const demo = validateDemoEnvironment(nodeEnv, process.env.INITIAL_ADMIN_EMAIL!);
 
   return {
     nodeEnv,
@@ -287,5 +369,6 @@ export function validateEnvironment(): AppEnv {
     cookieSameSite,
     trustProxy,
     mailer,
+    demo,
   };
 }

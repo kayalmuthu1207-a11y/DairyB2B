@@ -47,10 +47,12 @@ import {
   ApiError,
   type AppRole,
   type AuthSession,
+  fetchDemoStatus,
   isDemoRepositoryEnabled,
   requestApi,
   restoreSession,
   signIn,
+  signInAsDemo,
   signOut,
 } from './lib/api';
 
@@ -293,6 +295,7 @@ function WorkspaceChoice({
 
 export function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [demoSubmittingRole, setDemoSubmittingRole] = useState<'manufacturer' | 'retailer' | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const searchParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
@@ -307,6 +310,25 @@ export function LoginPage() {
         : null,
   );
 
+  const demoStatusQuery = useQuery({
+    queryKey: ['auth', 'demo-status'],
+    queryFn: fetchDemoStatus,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  async function completeLogin(session: AuthSession) {
+    const destination = resolveSafePostLoginPath(nextParam, session.user.role);
+    if (!destination) {
+      await signOut();
+      setFeedback({ type: 'error', message: 'This account role does not have a supported workspace yet.' });
+      return;
+    }
+
+    window.location.assign(destination);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFeedback(null);
@@ -318,14 +340,7 @@ export function LoginPage() {
         String(formData.get('email') ?? '').trim(),
         String(formData.get('password') ?? ''),
       );
-      const destination = resolveSafePostLoginPath(nextParam, session.user.role);
-      if (!destination) {
-        await signOut();
-        setFeedback({ type: 'error', message: 'This account role does not have a supported workspace yet.' });
-        return;
-      }
-
-      window.location.assign(destination);
+      await completeLogin(session);
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -335,6 +350,24 @@ export function LoginPage() {
       setIsSubmitting(false);
     }
   }
+
+  async function handleDemoLogin(role: 'manufacturer' | 'retailer') {
+    setFeedback(null);
+    setDemoSubmittingRole(role);
+    try {
+      const session = await signInAsDemo(role);
+      await completeLogin(session);
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Demo login is currently unavailable.',
+      });
+    } finally {
+      setDemoSubmittingRole(null);
+    }
+  }
+
+  const demoRoles = demoStatusQuery.data?.enabled ? demoStatusQuery.data.roles : [];
 
   return (
     <AuthSplitShell
@@ -372,10 +405,36 @@ export function LoginPage() {
           <a href="/forgot-password">Forgot password?</a>
         </div>
         {feedback && <p className={`form-feedback ${feedback.type}`} role="alert">{feedback.message}</p>}
-        <button type="submit" className="button button-primary button-large registration-submit" disabled={isSubmitting}>
+        <button type="submit" className="button button-primary button-large registration-submit" disabled={isSubmitting || demoSubmittingRole !== null}>
           {isSubmitting ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
+
+      {demoRoles.length > 0 && (
+        <section className="sample-login-panel" aria-label="Sample workspace login">
+          <div className="sample-login-head">
+            <div>
+              <strong>Sample Login</strong>
+              <span>Explore DairyLink with restricted fictional preview accounts.</span>
+            </div>
+            <span className="dl-badge dl-badge-neutral">Read-only</span>
+          </div>
+          <div className="sample-login-buttons">
+            {demoRoles.map((option) => (
+              <button
+                key={option.role}
+                type="button"
+                className="button button-secondary sample-login-btn"
+                onClick={() => handleDemoLogin(option.role)}
+                disabled={isSubmitting || demoSubmittingRole !== null}
+                title={option.description}
+              >
+                {demoSubmittingRole === option.role ? `Opening ${option.label}…` : option.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {isDemoRepositoryEnabled() && (
         <details className="demo-credentials">
@@ -1057,6 +1116,7 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
           <span>{user.email}</span>
           <SessionLogoutActions
             accessToken={session.accessToken}
+            isDemo={Boolean(user.isDemo)}
             onSignedOut={() => queryClient.clear()}
           />
         </div>
@@ -1085,6 +1145,12 @@ function RoleWorkspace({ session, type }: { session: AuthSession; type: Workspac
           </div>
         </header>
         <EmailVerificationBanner user={user} />
+        {!demoMode && user.isDemo && (
+          <div className="demo-mode-banner" role="status">
+            <strong>Demo preview account (read-only)</strong>
+            <span>Exploring fictional dairy showcase data. Modifying records, files, staff, or passwords is disabled.</span>
+          </div>
+        )}
         {isDemoRepositoryEnabled() && (
           <div className="demo-mode-banner">
             <strong>Development demo mode</strong>

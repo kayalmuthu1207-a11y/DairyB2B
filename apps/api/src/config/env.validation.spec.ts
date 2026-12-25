@@ -274,4 +274,69 @@ describe('validateEnvironment', () => {
       smtpPassword: 'SyntheticSmtpPassValue1',
     });
   });
+
+  it('validates optional demo login configuration and rejects admin email collisions or weak passwords', () => {
+    const disabledDemo = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+      },
+      () => validateEnvironment(),
+    );
+    expect(disabledDemo.demo.enabled).toBe(false);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          DEMO_LOGIN_ENABLED: 'true',
+          DEMO_MANUFACTURER_EMAIL: baseEnv.INITIAL_ADMIN_EMAIL,
+          DEMO_MANUFACTURER_PASSWORD: 'SyntheticDemoMfgPass1',
+          DEMO_RETAILER_EMAIL: 'demo.retailer@dairylink.demo',
+          DEMO_RETAILER_PASSWORD: 'SyntheticDemoRetPass1',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/separate from INITIAL_ADMIN_EMAIL/i);
+
+    expect(() =>
+      withEnv(
+        {
+          ...baseEnv,
+          NODE_ENV: 'production',
+          JWT_ACCESS_SECRET: strongAccessSecret,
+          JWT_REFRESH_SECRET: strongRefreshSecret,
+          DEMO_LOGIN_ENABLED: 'true',
+          DEMO_MANUFACTURER_EMAIL: 'demo.manufacturer@dairylink.demo',
+          DEMO_MANUFACTURER_PASSWORD: 'replace-with-demo-pass1',
+          DEMO_RETAILER_EMAIL: 'demo.retailer@dairylink.demo',
+          DEMO_RETAILER_PASSWORD: 'SyntheticDemoRetPass1',
+        },
+        () => validateEnvironment(),
+      ),
+    ).toThrow(/too weak/i);
+
+    const enabledDemo = withEnv(
+      {
+        ...baseEnv,
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: strongAccessSecret,
+        JWT_REFRESH_SECRET: strongRefreshSecret,
+        DEMO_LOGIN_ENABLED: 'true',
+        DEMO_MANUFACTURER_EMAIL: 'Demo.Mfg@DairyLink.Demo',
+        DEMO_MANUFACTURER_PASSWORD: 'SyntheticMfgPreview91!',
+        DEMO_RETAILER_EMAIL: 'Demo.Ret@DairyLink.Demo',
+        DEMO_RETAILER_PASSWORD: 'SyntheticRetPreview92!',
+      },
+      () => validateEnvironment(),
+    );
+    expect(enabledDemo.demo.enabled).toBe(true);
+    expect(enabledDemo.demo.manufacturerEmail).toBe('demo.mfg@dairylink.demo');
+    expect(enabledDemo.demo.retailerEmail).toBe('demo.ret@dairylink.demo');
+  });
 });

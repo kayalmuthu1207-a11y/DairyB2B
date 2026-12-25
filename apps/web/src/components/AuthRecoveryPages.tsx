@@ -477,9 +477,11 @@ export function EmailVerificationBanner({ user }: { user: AuthUser }) {
 
 export function SessionLogoutActions({
   accessToken,
+  isDemo = false,
   onSignedOut,
 }: {
   accessToken: string;
+  isDemo?: boolean;
   onSignedOut: () => void;
 }) {
   const [busyMode, setBusyMode] = useState<'single' | 'all' | null>(null);
@@ -528,14 +530,16 @@ export function SessionLogoutActions({
       >
         {busyMode === 'single' ? 'Signing out…' : 'Sign out'}
       </button>
-      <button
-        type="button"
-        className="text-button text-button-muted"
-        onClick={handleAllSignOut}
-        disabled={busyMode !== null}
-      >
-        {busyMode === 'all' ? 'Revoking sessions…' : 'Sign out all sessions'}
-      </button>
+      {!isDemo && (
+        <button
+          type="button"
+          className="text-button text-button-muted"
+          onClick={handleAllSignOut}
+          disabled={busyMode !== null}
+        >
+          {busyMode === 'all' ? 'Revoking sessions…' : 'Sign out all sessions'}
+        </button>
+      )}
       {errorMessage && <p className="inline-error">{errorMessage}</p>}
     </div>
   );
