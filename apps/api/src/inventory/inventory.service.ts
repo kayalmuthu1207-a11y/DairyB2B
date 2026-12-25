@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { AccessService } from '../common/access.service';
-import { isNonEmptyString, throwApiError } from '../common/errors';
-import { PrismaService } from '../prisma/prisma.service';
+import { AccessService } from '../common/access.service.js';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 function parseOptionalDate(value: unknown, field: string): Date | null {
   if (value === null || value === undefined || value === '') return null;

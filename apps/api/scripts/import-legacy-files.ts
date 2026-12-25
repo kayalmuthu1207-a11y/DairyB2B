@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { resolveContainedUploadPath, validateAndDecodeUpload } from '../src/common/upload.security';
+import { resolveContainedUploadPath, validateAndDecodeUpload } from '../src/common/upload.security.js';
 
 const prisma = new PrismaClient();
 const apply = process.argv.includes('--apply');

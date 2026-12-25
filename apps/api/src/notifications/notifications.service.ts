@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { AccessService } from '../common/access.service';
-import { throwApiError } from '../common/errors';
-import { PrismaService } from '../prisma/prisma.service';
+import { AccessService } from '../common/access.service.js';
+import { throwApiError } from '../common/errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
 export class NotificationsService {

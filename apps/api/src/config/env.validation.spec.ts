@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateEnvironment } from './env.validation';
+import { validateEnvironment } from './env.validation.js';
 
 function withEnv(overrides: Record<string, string | undefined>, fn: () => ReturnType<typeof validateEnvironment>) {
   const previous = { ...process.env };

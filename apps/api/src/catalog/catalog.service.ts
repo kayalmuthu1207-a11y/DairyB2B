@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, ProductStatus, VariantStatus } from '@prisma/client';
-import { AccessService } from '../common/access.service';
-import { isNonEmptyString, throwApiError } from '../common/errors';
-import { PrismaService } from '../prisma/prisma.service';
+import { AccessService } from '../common/access.service.js';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
 export class CatalogService {

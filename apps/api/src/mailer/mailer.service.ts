@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
-import { isValidEmailFrom, type MailerMode } from '../config/env.validation';
+import { isValidEmailFrom, type MailerMode } from '../config/env.validation.js';
 
 export interface SendMailInput {
   to: string;

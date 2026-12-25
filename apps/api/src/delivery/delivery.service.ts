@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { DeliveryStatus } from '@prisma/client';
-import { AccessService } from '../common/access.service';
-import { isNonEmptyString, throwApiError } from '../common/errors';
-import { PrismaService } from '../prisma/prisma.service';
-import { DeliveryProviderRegistry } from './delivery.provider';
+import { AccessService } from '../common/access.service.js';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { DeliveryProviderRegistry } from './delivery.provider.js';
 
 const ALLOWED_DELIVERY_TRANSITIONS: Record<DeliveryStatus, DeliveryStatus[]> = {
   not_started: ['assigned'],

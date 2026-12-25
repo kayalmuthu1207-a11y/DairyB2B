@@ -7,11 +7,11 @@ import {
   Prisma,
 } from '@prisma/client';
 import { createHash } from 'node:crypto';
-import { AccessService } from '../common/access.service';
-import { isNonEmptyString, throwApiError } from '../common/errors';
-import { DeliveryProviderRegistry } from '../delivery/delivery.provider';
-import { PaymentsService } from '../payments/payments.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { AccessService } from '../common/access.service.js';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
+import { DeliveryProviderRegistry } from '../delivery/delivery.provider.js';
+import { PaymentsService } from '../payments/payments.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 function addDaysIst(days: number): Date {
   const now = new Date();

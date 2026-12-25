@@ -7,19 +7,19 @@ import { validate } from 'class-validator';
 import jwt from 'jsonwebtoken';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { AccessService } from '../common/access.service';
-import { BusinessService } from '../business/business.service';
-import { CreateStaffDto } from '../business/business.dto';
-import { MailerService } from '../mailer/mailer.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { AccessService } from '../common/access.service.js';
+import { BusinessService } from '../business/business.service.js';
+import { CreateStaffDto } from '../business/business.dto.js';
+import { MailerService } from '../mailer/mailer.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import {
   ChangePasswordDto,
   ForgotPasswordDto,
   RegisterDto,
   ResetPasswordDto,
   VerifyEmailDto,
-} from './auth.dto';
-import { AuthService } from './auth.service';
+} from './auth.dto.js';
+import { AuthService } from './auth.service.js';
 
 const syntheticAccessSecret = 'k9P2mX7qR4vT8wZ1bN6cY3hJ5lD0gS4fQ2aE7uW9';
 const syntheticRefreshSecret = 'm4X8vN2pK6qR1tY5zB9cD3fH7jL0wP4sE8aU2nQ6';

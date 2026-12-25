@@ -1,8 +1,8 @@
 import { Body, Controller, Param, Post, Put, Req } from '@nestjs/common';
 import { IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
-import { AccessService } from './access.service';
-import { Roles } from './auth.decorators';
-import { UploadsService } from './uploads.service';
+import { AccessService } from './access.service.js';
+import { Roles } from './auth.decorators.js';
+import { UploadsService } from './uploads.service.js';
 
 class CreateUploadDto {
   @IsString() @MaxLength(255) fileName!: string;

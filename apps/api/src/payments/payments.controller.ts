@@ -1,12 +1,12 @@
 import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { Request } from 'express';
-import { Roles } from '../common/auth.decorators';
+import { Roles } from '../common/auth.decorators.js';
 import {
   CreateCreditApprovalDto,
   PaymentNoteDto,
   UpdateCreditApprovalDto,
-} from './payments.dto';
-import { PaymentsService } from './payments.service';
+} from './payments.dto.js';
+import { PaymentsService } from './payments.service.js';
 
 @Controller()
 export class PaymentsController {

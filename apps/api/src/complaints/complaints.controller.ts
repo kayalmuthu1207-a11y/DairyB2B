@@ -12,14 +12,14 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
-import { Roles } from '../common/auth.decorators';
-import { applySecureDownloadHeaders, MAX_UPLOAD_BYTES, streamPrivateFile } from '../common/upload.security';
+import { Roles } from '../common/auth.decorators.js';
+import { applySecureDownloadHeaders, MAX_UPLOAD_BYTES, streamPrivateFile } from '../common/upload.security.js';
 import {
   AttachComplaintEvidenceDto,
   CreateComplaintDto,
   UpdateComplaintDto,
-} from './complaints.dto';
-import { ComplaintsService } from './complaints.service';
+} from './complaints.dto.js';
+import { ComplaintsService } from './complaints.service.js';
 
 @Controller()
 export class ComplaintsController {

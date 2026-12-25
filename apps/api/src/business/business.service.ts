@@ -7,9 +7,9 @@ import {
 } from '@nestjs/common';
 import { BusinessType, LocationStatus, UserRole } from '@prisma/client';
 import * as argon2 from 'argon2';
-import { AuthService } from '../auth/auth.service';
-import { AccessService } from '../common/access.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { AuthService } from '../auth/auth.service.js';
+import { AccessService } from '../common/access.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 const SAFE_USER_SELECT = {
   id: true,

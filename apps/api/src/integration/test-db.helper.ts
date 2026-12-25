@@ -2,13 +2,13 @@ import { ConfigService } from '@nestjs/config';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect } from 'vitest';
-import { AuthService } from '../auth/auth.service';
-import { AccessService } from '../common/access.service';
-import { DeliveryProviderRegistry } from '../delivery/delivery.provider';
-import { MailerService } from '../mailer/mailer.service';
-import { OrdersService } from '../orders/orders.service';
-import { PaymentsService } from '../payments/payments.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { AuthService } from '../auth/auth.service.js';
+import { AccessService } from '../common/access.service.js';
+import { DeliveryProviderRegistry } from '../delivery/delivery.provider.js';
+import { MailerService } from '../mailer/mailer.service.js';
+import { OrdersService } from '../orders/orders.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface QaEnvConfig {
   databaseUrl: string;

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, Req } from '@nestjs/common';
 import { Request } from 'express';
-import { Public, Roles } from '../common/auth.decorators';
+import { Public, Roles } from '../common/auth.decorators.js';
 import {
   CreateBusinessDto,
   CreateLocationDto,
@@ -10,8 +10,8 @@ import {
   UpdateLocationDto,
   UpdateStaffDto,
   UpsertDeliverySettingsDto,
-} from './business.dto';
-import { BusinessService } from './business.service';
+} from './business.dto.js';
+import { BusinessService } from './business.service.js';
 
 @Controller()
 export class BusinessController {

@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Transporter } from 'nodemailer';
 import { describe, expect, it, vi } from 'vitest';
-import { MailerService } from './mailer.service';
+import { MailerService } from './mailer.service.js';
 
 class TestableMailerService extends MailerService {
   readonly transportCalls: Array<{

@@ -1,8 +1,8 @@
 import { ExecutionContext, HttpException, HttpStatus } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AuthRateLimitGuard } from './auth-rate-limit.guard';
-import { AuthRateLimitStore } from './auth-rate-limit.store';
+import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
+import { AuthRateLimitStore } from './auth-rate-limit.store.js';
 
 function context(ip: string, email?: string) {
   const setHeader = vi.fn();

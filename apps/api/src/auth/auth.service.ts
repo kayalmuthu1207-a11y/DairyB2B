@@ -9,9 +9,9 @@ import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
 import jwt, { JwtPayload } from 'jsonwebtoken';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { CookieSameSite } from '../config/env.validation';
-import { MailerService } from '../mailer/mailer.service';
-import { PrismaService } from '../prisma/prisma.service';
+import type { CookieSameSite } from '../config/env.validation.js';
+import { MailerService } from '../mailer/mailer.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 export type UserRole =
   | 'platform_admin'

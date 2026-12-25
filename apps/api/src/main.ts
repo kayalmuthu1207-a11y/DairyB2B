@@ -2,13 +2,13 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
-import { AppModule } from './app.module';
-import { validateEnvironment } from './config/env.validation';
-import { enforceCookieOrigin } from './common/cookie-origin';
+import { AppModule } from './app.module.js';
+import { validateEnvironment } from './config/env.validation.js';
+import { enforceCookieOrigin } from './common/cookie-origin.js';
 
 async function bootstrap() {
   const env = validateEnvironment();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { abortOnError: false });
   app.useBodyParser('json', { limit: '1mb' });
   if (env.nodeEnv === 'production') app.use(enforceCookieOrigin(env.corsOrigin));
 
@@ -46,5 +46,5 @@ async function bootstrap() {
 bootstrap().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
   Logger.error(`Unable to start DairyLink API: ${message}`);
-  process.exit(1);
+  throw error;
 });

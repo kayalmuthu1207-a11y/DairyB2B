@@ -1,13 +1,13 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { UserRole } from '@prisma/client';
-import { AccessService } from './access.service';
+import { AccessService } from './access.service.js';
 import {
   ALLOW_PASSWORD_CHANGE_PENDING_KEY,
   IS_PUBLIC_KEY,
   ROLES_KEY,
-} from './auth.decorators';
-import { throwApiError } from './errors';
+} from './auth.decorators.js';
+import { throwApiError } from './errors.js';
 
 /** Enforces authentication, pending password change blocks, and declarative role checks. */
 @Injectable()

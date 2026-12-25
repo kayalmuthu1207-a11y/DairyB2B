@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { AllowPasswordChangePending, Public } from '../common/auth.decorators';
-import { AuthRateLimit, AuthRateLimitGuard } from './auth-rate-limit.guard';
+import { AllowPasswordChangePending, Public } from '../common/auth.decorators.js';
+import { AuthRateLimit, AuthRateLimitGuard } from './auth-rate-limit.guard.js';
 import {
   ChangePasswordDto,
   ForgotPasswordDto,
@@ -10,8 +10,8 @@ import {
   ResendVerificationDto,
   ResetPasswordDto,
   VerifyEmailDto,
-} from './auth.dto';
-import { AuthService } from './auth.service';
+} from './auth.dto.js';
+import { AuthService } from './auth.service.js';
 
 @UseGuards(AuthRateLimitGuard)
 @Controller('auth')

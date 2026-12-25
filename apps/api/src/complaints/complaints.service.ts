@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { ComplaintStatus, ComplaintType, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { AccessService } from '../common/access.service';
-import { FileStorageService } from '../common/file-storage.service';
-import { UploadsService } from '../common/uploads.service';
-import { isNonEmptyString, throwApiError } from '../common/errors';
-import { validateAndDecodeUpload } from '../common/upload.security';
-import { PrismaService } from '../prisma/prisma.service';
+import { AccessService } from '../common/access.service.js';
+import { FileStorageService } from '../common/file-storage.service.js';
+import { UploadsService } from '../common/uploads.service.js';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
+import { validateAndDecodeUpload } from '../common/upload.security.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
 export class ComplaintsService {

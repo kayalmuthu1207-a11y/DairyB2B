@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, HttpException, HttpStatus, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { isIP } from 'node:net';
-import { AuthRateLimitStore } from './auth-rate-limit.store';
+import { AuthRateLimitStore } from './auth-rate-limit.store.js';
 
 export const AUTH_RATE_LIMIT_KEY = 'authRateLimit';
 export interface AuthRateLimitOptions {

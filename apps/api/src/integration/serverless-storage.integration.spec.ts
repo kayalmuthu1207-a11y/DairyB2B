@@ -1,10 +1,10 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AuthRateLimitStore } from '../auth/auth-rate-limit.store';
-import { FileStorageService } from '../common/file-storage.service';
-import { UploadsService, UPLOAD_PART_BYTES } from '../common/uploads.service';
-import { validateAndDecodeUpload } from '../common/upload.security';
-import { assertIsolatedQaDatabase, createQaPrismaService, getApplicationRowCounts } from './test-db.helper';
+import { AuthRateLimitStore } from '../auth/auth-rate-limit.store.js';
+import { FileStorageService } from '../common/file-storage.service.js';
+import { UploadsService, UPLOAD_PART_BYTES } from '../common/uploads.service.js';
+import { validateAndDecodeUpload } from '../common/upload.security.js';
+import { assertIsolatedQaDatabase, createQaPrismaService, getApplicationRowCounts } from './test-db.helper.js';
 
 describe('PostgreSQL serverless storage and rate limits', () => {
   const prisma = createQaPrismaService();

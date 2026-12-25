@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { describe, expect, it, vi } from 'vitest';
-import { enforceCookieOrigin } from './cookie-origin';
+import { enforceCookieOrigin } from './cookie-origin.js';
 
 describe('cookie origin protection', () => {
   it('rejects unsafe cookie requests from missing or untrusted origins', () => {

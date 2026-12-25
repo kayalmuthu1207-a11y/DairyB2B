@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
-import { throwApiError } from './errors';
-import { ALLOWED_UPLOAD_MIME_TYPES, MAX_UPLOAD_BYTES, sanitizeUploadFileName } from './upload.security';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { throwApiError } from './errors.js';
+import { ALLOWED_UPLOAD_MIME_TYPES, MAX_UPLOAD_BYTES, sanitizeUploadFileName } from './upload.security.js';
 
 export const UPLOAD_PART_BYTES = 512 * 1024;
 const SESSION_TTL_MS = 15 * 60 * 1000;

@@ -16,7 +16,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { trimLowerString, trimString } from '../common/dto.helpers';
+import { trimLowerString, trimString } from '../common/dto.helpers.js';
 
 export class CreateAddressDto {
   @Transform(trimString)

@@ -1,6 +1,6 @@
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
-import { trimString } from '../common/dto.helpers';
+import { trimString } from '../common/dto.helpers.js';
 
 export class RecordDeliveryEventDto {
   @Transform(trimString)

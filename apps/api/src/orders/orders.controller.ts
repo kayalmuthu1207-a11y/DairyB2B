@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
-import { Roles } from '../common/auth.decorators';
+import { Roles } from '../common/auth.decorators.js';
 import {
   AllocateOrderDto,
   DecideCancellationDto,
@@ -10,8 +10,8 @@ import {
   OrderReasonDto,
   QuoteOrCreateOrderDto,
   ReplaceCartDto,
-} from './orders.dto';
-import { OrdersService } from './orders.service';
+} from './orders.dto.js';
+import { OrdersService } from './orders.service.js';
 
 @Controller()
 export class OrdersController {

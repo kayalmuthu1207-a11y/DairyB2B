@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Prisma } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
-import { resolveContainedUploadPath } from './upload.security';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { resolveContainedUploadPath } from './upload.security.js';
 
 @Injectable()
 export class FileStorageService {

@@ -2,7 +2,7 @@ import * as argon2 from 'argon2';
 import { createHash, randomUUID } from 'node:crypto';
 import { UnauthorizedException } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createMockRes, makeRefreshCookieReq } from './fixtures.helper';
+import { createMockRes, makeRefreshCookieReq } from './fixtures.helper.js';
 import {
   assertIsolatedQaDatabase,
   cleanupQaRecords,
@@ -10,7 +10,7 @@ import {
   createQaPrismaService,
   createQaServices,
   getApplicationRowCounts,
-} from './test-db.helper';
+} from './test-db.helper.js';
 
 function extractActionTokenFromMail(text: string): string {
   const urlMatch = text.match(/https?:\/\/[^\s]+/);

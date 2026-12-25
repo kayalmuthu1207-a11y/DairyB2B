@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
-import { Roles } from '../common/auth.decorators';
+import { Roles } from '../common/auth.decorators.js';
 import {
   CreateProductDto,
   CreateVariantDto,
@@ -10,8 +10,8 @@ import {
   SetVariantAvailabilityDto,
   UpdateProductDto,
   UpdateVariantDto,
-} from './catalog.dto';
-import { CatalogService } from './catalog.service';
+} from './catalog.dto.js';
+import { CatalogService } from './catalog.service.js';
 
 @Controller()
 export class CatalogController {

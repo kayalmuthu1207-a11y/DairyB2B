@@ -1,7 +1,7 @@
 import type { Response } from 'express';
 import { basename, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
-import { throwApiError } from './errors';
+import { throwApiError } from './errors.js';
 
 export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'application/pdf',

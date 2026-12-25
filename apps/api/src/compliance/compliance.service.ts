@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { ComplianceStatus, FssaiLicenceType } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { AccessService } from '../common/access.service';
-import { FileStorageService } from '../common/file-storage.service';
-import { UploadsService } from '../common/uploads.service';
-import { isNonEmptyString, throwApiError } from '../common/errors';
-import { validateAndDecodeUpload } from '../common/upload.security';
-import { PrismaService } from '../prisma/prisma.service';
+import { AccessService } from '../common/access.service.js';
+import { FileStorageService } from '../common/file-storage.service.js';
+import { UploadsService } from '../common/uploads.service.js';
+import { isNonEmptyString, throwApiError } from '../common/errors.js';
+import { validateAndDecodeUpload } from '../common/upload.security.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 function parseDateOnly(value: unknown, field: string): Date {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {

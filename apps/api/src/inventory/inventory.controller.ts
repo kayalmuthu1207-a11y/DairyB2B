@@ -1,13 +1,13 @@
 import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
-import { Roles } from '../common/auth.decorators';
+import { Roles } from '../common/auth.decorators.js';
 import {
   AdjustStockDto,
   ExpiriesFilterQueryDto,
   InventoryFilterQueryDto,
   ReceiveStockDto,
-} from './inventory.dto';
-import { InventoryService } from './inventory.service';
+} from './inventory.dto.js';
+import { InventoryService } from './inventory.service.js';
 
 @Roles('manufacturer_owner', 'manufacturer_staff')
 @Controller('inventory')

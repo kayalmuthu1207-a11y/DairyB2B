@@ -3,15 +3,15 @@ import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { User } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
-import { AuthService } from '../auth/auth.service';
-import { BusinessService } from '../business/business.service';
-import { ComplaintsService } from '../complaints/complaints.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { AccessService } from './access.service';
-import { FileStorageService } from './file-storage.service';
-import { UploadsService } from './uploads.service';
-import { ALLOW_PASSWORD_CHANGE_PENDING_KEY, IS_PUBLIC_KEY, ROLES_KEY } from './auth.decorators';
-import { AuthAndRolesGuard } from './auth.guard';
+import { AuthService } from '../auth/auth.service.js';
+import { BusinessService } from '../business/business.service.js';
+import { ComplaintsService } from '../complaints/complaints.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AccessService } from './access.service.js';
+import { FileStorageService } from './file-storage.service.js';
+import { UploadsService } from './uploads.service.js';
+import { ALLOW_PASSWORD_CHANGE_PENDING_KEY, IS_PUBLIC_KEY, ROLES_KEY } from './auth.decorators.js';
+import { AuthAndRolesGuard } from './auth.guard.js';
 
 function makeUser(overrides: Partial<User> = {}): User {
   return {

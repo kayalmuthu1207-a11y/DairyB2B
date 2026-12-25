@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Business, Prisma, User } from '@prisma/client';
-import { AuthService } from '../auth/auth.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { throwApiError } from './errors';
+import { AuthService } from '../auth/auth.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { throwApiError } from './errors.js';
 
 @Injectable()
 export class AccessService {
